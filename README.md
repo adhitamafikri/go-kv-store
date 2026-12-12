@@ -4,6 +4,31 @@ The Riak Bitcask-style KV Store built with Golang
 
 See this artifact for details: <https://claude.ai/artifact/5ahy4QrT96jPGHeSEuqKNe>
 
+## Inspecting Test Data
+
+Tests using `kvtest.TempDir` create their own data directories under the project's
+`tmp/` folder, such as `tmp/TestStage03_ManyKeys-<random>/`. They populate their own
+`000001.data` files rather than using an existing database file.
+
+These directories are automatically removed after each test by default. To keep
+them for inspection, set the project's custom `KVTEST_KEEP` environment variable
+to `1`:
+
+```sh
+KVTEST_KEEP=1 go test -run '^TestStage03_ManyKeys$' -v .
+```
+
+The verbose test output prints the retained directory's path. You can inspect its
+binary data with:
+
+```sh
+xxd tmp/<test-directory>/000001.data
+```
+
+`KVTEST_KEEP` is implemented by `internal/kvtest/kvtest.go`, not by Go itself.
+It only affects tests using this helper; it does not affect `testing.T.TempDir`.
+Retained directories must be cleaned up manually when no longer needed.
+
 ## Project Structure
 
 This structure will be *fully visible by stage 10*
