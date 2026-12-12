@@ -57,6 +57,10 @@
 - Our current record format omits checksums and timestamps: `[key length: 4 bytes][value length: 4 bytes][key bytes][value bytes]`.
 - Each length field occupies 4 bytes because we encode it as `uint32`. This is a choice of our format, not a universal requirement.
 - Keys and values occupy `len(key)` and `len(value)` bytes because their byte slices are written directly. Hexadecimal is only a readable display of those bytes; the content need not be text.
+- Records are stored back-to-back without newline separators. Brackets in examples are explanatory, not stored bytes.
+- File offsets count bytes from the beginning of the file, starting at `0`; they are not row numbers.
+- The reader uses the length headers to find record boundaries: `next offset = current offset + 8 + key length + value length`.
+- Example: a 19-byte key and 10-byte value occupy 37 bytes. If that record starts at offset `0`, the next record starts at offset `37`.
 
 #### Stage 3 expectations
 
