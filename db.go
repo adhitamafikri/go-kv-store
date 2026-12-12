@@ -111,7 +111,7 @@ func (db *DB) Put(key, value []byte) error {
 }
 
 func (db *DB) Delete(key []byte) error {
-	return nil
+	return ErrNotFound
 }
 
 func (db *DB) Close() error {

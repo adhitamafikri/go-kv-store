@@ -9,7 +9,6 @@
 - Directly assigning `slice` copies its `header`, but not the underlying bytes
   - The `header` includes: **Memory address**, **length**, **capacity**
   - Memory address: _pointer to the slice's starting element in the underlying array_
-
 - Enforce **independent ownership** on the value for preventing the accidental mutation on the original data
   - Leverage **copy** data before storing the data to the storage AND before returning the retrieved data from DB
     - We can simply use `bytes.Clone(value)`
@@ -26,7 +25,26 @@
 
   - Copying does not make bytes immutable. Cloning on both `Put` and `Get` prevents the callers from mutating the stored bytes through the input or returned slices. Callers must use `Put` to replace the stored value
 
-...
+## Stage 2
+
+> This stage requires us to play with files, mainly for creating a new file in the designated directory and writing to it
+
+- Interacting with files (_writing or reading_) requires us to utilize these packages:
+  - `os`:
+    - opening/closing file
+    - determining the file-open mode (create, append, write-only, .etc)
+  - `path/filepath`: os-aware utility functions for manipulating the filename path
+  - `bufio`: buffered I/O, for helping us optimizing the file read process by creating a new _READER_ which size is default to the original provided file size
+  - `io`:
+    - Read the value line by line in the loop
+    - Checking if the file read reaches EOF
+  - `encoding/binary`:
+    - Utilize `BigEndian` to convert array of bytes to number, or vice-versa. Helping us to know the length of the row's key and value
+- Row values are constructed by arranging the _byte arrays_ of the: **header**, **key**, then **value**
+- Typically, when interacting with files for writing and reading purpose, we need to have 2 distinct `OpenFile` sessions:
+  - 1 session for writing purpose. This one is initiated upon database `Open` once, which allows the system to do writes to the file across the process lifetime. The rationale is we can reduce the memory overhead by directly writing the contents to the file, which is open for write since the process starts
+  - 1 session for reading purpose. This one must be done specifically on the `Get` or similar methods which is responsible for reading the values from the target file. The rationale is we want to make sure the value retrieval does not get interrupted with write processes
+  - However, it is also possible to have more than 2 `OpenFile` sessions. The use case might be to speed up the write process nor when the write does not take the proper data ordering into account. When the `file.Close()` is invoked, all those sessions pointing to that particular file will be closed
 
 ## Stage 10
 
