@@ -46,6 +46,17 @@
   - 1 session for reading purpose. This one must be done specifically on the `Get` or similar methods which is responsible for reading the values from the target file. The rationale is we want to make sure the value retrieval does not get interrupted with write processes
   - However, it is also possible to have more than 2 `OpenFile` sessions. The use case might be to speed up the write process nor when the write does not take the proper data ordering into account. When the `file.Close()` is invoked, all those sessions pointing to that particular file will be closed
 
+## Stage 3
+
+### Pre-execution understanding
+
+- Implement an in-memory hash index for average O(1) key lookup. Reading the value still takes time proportional to its size.
+- After opening the file, `Open` scans the log to rebuild the index, mapping each key to its latest record's file offset—not a memory address.
+- `Open` returns a usable `DB` only after file opening and index building succeed.
+- `Get` uses the index to locate records directly. After successfully appending a record, `Put` updates the index.
+- Persistent deletion is introduced in Stage 4.
+- If index building fails, `Open` cleans up opened resources and returns an error. The caller decides how to handle it; the database should not terminate the program.
+
 ## Stage 10
 
 TBD
