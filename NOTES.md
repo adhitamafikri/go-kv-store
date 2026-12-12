@@ -62,6 +62,23 @@
 - The reader uses the length headers to find record boundaries: `next offset = current offset + 8 + key length + value length`.
 - Example: a 19-byte key and 10-byte value occupy 37 bytes. If that record starts at offset `0`, the next record starts at offset `37`.
 
+Instead of separate text rows (my initial assumption):
+
+```text
+[19][10][reservation:B16NX8H][aparthotel]
+[25][10][add_on_request:AORQ001BNH][bath-bombs]
+```
+
+Records are stored continuously, without newline separators:
+
+```text
+[19][10][reservation:B16NX8H][aparthotel][25][10][add_on_request:AORQ001BNH][bath-bombs]
+```
+
+Both examples use explanatory notation: brackets are not stored, and each length
+occupies 4 binary bytes, not decimal text. The record headers start at offsets
+`0` and `37`; a third record would start at `80`.
+
 #### Stage 3 expectations
 
 - Implement an in-memory hash index for average O(1) key lookup. Reading the value still takes time proportional to its size.
