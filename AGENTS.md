@@ -19,3 +19,17 @@ The goal is for the developer to learn Go, not to finish fast.
 - `make test_stage_02` (or `go test -run Stage02 -v ./...`): run one stage's tests
 - `go test ./...`: all earlier stages must keep passing
 - `KVTEST_KEEP=1 go test -run <Test> ./...`: keep the test data in `tmp/` to inspect it
+
+## Handoffs
+
+- When asked for a checkpoint or handoff, create a Markdown file in `handoffs/` named `YYYY-MM-DD_HH-MM-SS_short-topic.md`, using the current local date and time. Create the directory if needed.
+- Include the full timestamp with timezone offset inside the file. Write a new file for each checkpoint; never overwrite an earlier handoff.
+- Keep it concise and self-contained for another agent. Include:
+  - Current stage, goal, and relevant course requirements.
+  - Completed work, decisions, and what the developer has learned.
+  - Relevant file paths, branch, latest commit, and uncommitted or untracked work.
+  - Test commands actually run and their results; explicitly label tests not run.
+  - Open questions, blockers, and the next small learning step.
+- Separate verified facts from assumptions. Do not claim the course was checked or tests passed unless verified.
+- Preserve the hints-first workflow: a handoff is context, not permission to write the developer's code. Do not commit or push unless requested.
+- When resuming, read the latest relevant handoff and verify it against the current files and Git state before continuing.
