@@ -50,6 +50,16 @@
 
 ### Pre-execution understanding
 
+#### Storage concepts and record format
+
+- Bitcask-style storage appends records to disk and keeps a keydir (hash index) in memory.
+- Traditional Bitcask records include a checksum, timestamp, key size, value size, key, and value. Timestamp units depend on the format; a timestamp alone does not implement TTL.
+- Our current record format omits checksums and timestamps: `[key length: 4 bytes][value length: 4 bytes][key bytes][value bytes]`.
+- Each length field occupies 4 bytes because we encode it as `uint32`. This is a choice of our format, not a universal requirement.
+- Keys and values occupy `len(key)` and `len(value)` bytes because their byte slices are written directly. Hexadecimal is only a readable display of those bytes; the content need not be text.
+
+#### Stage 3 expectations
+
 - Implement an in-memory hash index for average O(1) key lookup. Reading the value still takes time proportional to its size.
 - After opening the file, `Open` scans the log to rebuild the index, mapping each key to its latest record's file offset—not a memory address.
 - `Open` returns a usable `DB` only after file opening and index building succeed.
