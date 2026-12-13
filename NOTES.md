@@ -71,6 +71,27 @@ Both examples use explanatory notation: brackets are not stored, and each length
 occupies 4 binary bytes, not decimal text. The record headers start at offsets
 `0` and `37`; a third record would start at `80`.
 
+#### Byte order (endianness)
+
+- Endianness is the **order of the bytes** of a multi-byte number when it is stored. The bits inside each byte never change.
+- **Big-endian:** the most significant byte (the byte worth the most) comes first. **Little-endian:** the least significant byte comes first.
+- "Worth the most" depends on position, not value: in `0x0000012C`, the leading `00` is worth the most, even though `2C` is the larger value.
+- "First" means the **lowest offset**. File bytes are read left to right in offset order, not right to left.
+- `0x` only tells a reader that the number is written in hexadecimal; it is never stored. `0x0000012C`, `300`, and `0b100101100` are the same number.
+- Two hex digits make one byte (each digit is 4 bits). A `uint32` is 32 bits: 4 bytes, or 8 hex digits. So `0000012C` splits into `00 00 01 2C`.
+- Endianness reorders whole bytes, never the digits inside a byte:
+
+  ```text
+  offset:          0    1    2    3
+  Big-endian:      00   00   01   2C    (looks like the number written normally)
+  Little-endian:   2C   01   00   00    (not C2 10 00 00)
+  ```
+
+- The byte order is not stored in the file. The writer and reader must agree: `Put` uses `binary.BigEndian.PutUint32` and `Open` uses `binary.BigEndian.Uint32`.
+- If the reader used little-endian, `00 00 01 2C` would decode as `0x2C010000` (about 738 million), and `Open` would try to allocate a huge key. Stage 5 validates decoded lengths before allocating.
+- Big-endian (the course's suggested format) makes hex dumps easy to read, and it is the standard order for network protocols ("network byte order").
+- The CPU's own memory order (arm64 is little-endian) does not matter: `encoding/binary` writes the requested order on any machine.
+
 #### Stage 3 expectations
 
 - Implement an in-memory hash index for average O(1) key lookup. Reading the value still takes time proportional to its size.
