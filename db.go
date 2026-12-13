@@ -17,10 +17,9 @@ var ErrOpenDBFile = errors.New("kv: failed opening database file")
 var ErrCloseDBFile = errors.New("kv: failed closing database file")
 
 type DB struct {
-	dir   string
-	file  *os.File
+	file     *os.File
 	fileSize int64
-	index keydir.IndexType
+	index    keydir.IndexType
 }
 
 func Open(dir string, opts Options) (*DB, error) {
@@ -58,7 +57,7 @@ func Open(dir string, opts Options) (*DB, error) {
 
 		// read the key at offset
 		k := make([]byte, kLen)
-		bytesRead, err = dbFile.ReadAt(k, offset+headerLength)
+		_, err = dbFile.ReadAt(k, offset+headerLength)
 		if err != nil {
 			dbFile.Close()
 			return nil, fmt.Errorf("kv: error reading file: %w", err)
@@ -71,61 +70,8 @@ func Open(dir string, opts Options) (*DB, error) {
 		offset = offset + headerLength + int64(kLen) + int64(vLen)
 	}
 
-	return &DB{dir: dir, file: dbFile, fileSize: fileSize, index: index}, nil
+	return &DB{file: dbFile, fileSize: fileSize, index: index}, nil
 }
-
-// Old read: Log Scanning
-// func (db *DB) Get(key []byte) ([]byte, error) {
-// 	// This method needs its own open and read file implementation, because the `db.file` is already open with append mode
-// 	file, err := os.OpenFile(filepath.Join(db.dir, "000001.data"), os.O_RDONLY, 0o644)
-// 	if err != nil {
-// 		return nil, ErrOpenDBFile
-// 	}
-// 	defer file.Close()
-//
-// 	reader := bufio.NewReader(file)
-// 	header := make([]byte, 8)
-// 	found := false
-// 	var value []byte
-//
-// 	for {
-// 		_, err := io.ReadFull(reader, header)
-// 		if err == io.EOF {
-// 			break
-// 		}
-//
-// 		if err != nil {
-// 			return nil, fmt.Errorf("kv: read: %w", err)
-// 		}
-//
-// 		kLen := binary.BigEndian.Uint32(header[0:4]) // gets the key length
-// 		vLen := binary.BigEndian.Uint32(header[4:8]) // gets the value length
-//
-// 		k := make([]byte, kLen) // prepare new key slice
-// 		v := make([]byte, vLen) // prepare new value slice
-//
-// 		_, err = io.ReadFull(reader, k)
-// 		if err != nil {
-// 			return nil, fmt.Errorf("kv: read key: %w", err)
-// 		}
-//
-// 		_, err = io.ReadFull(reader, v)
-// 		if err != nil {
-// 			return nil, fmt.Errorf("kv: read value: %w", err)
-// 		}
-//
-// 		if bytes.Equal(k, key) {
-// 			value = v
-// 			found = true
-// 		}
-// 	}
-//
-// 	if found {
-// 		return value, nil
-// 	}
-//
-// 	return nil, ErrNotFound
-// }
 
 func (db *DB) Get(key []byte) ([]byte, error) {
 	if val, ok := db.index[string(key)]; ok {
@@ -141,7 +87,6 @@ func (db *DB) Get(key []byte) ([]byte, error) {
 }
 
 func (db *DB) Put(key, value []byte) error {
-	// Execute write
 	kLen := uint32(len(key))
 	vLen := uint32(len(value))
 
@@ -154,8 +99,8 @@ func (db *DB) Put(key, value []byte) error {
 	}
 
 	header := make([]byte, 8)
-	binary.BigEndian.PutUint32(header[0:4], kLen) // gets the key length
-	binary.BigEndian.PutUint32(header[4:8], vLen) // gets the value length
+	binary.BigEndian.PutUint32(header[0:4], kLen) // sets the key length
+	binary.BigEndian.PutUint32(header[4:8], vLen) // sets the value length
 
 	// Construct the data row
 	record := append(header, key...)

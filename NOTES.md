@@ -27,24 +27,16 @@
 
 ## Stage 2
 
-> This stage requires us to play with files, mainly for creating a new file in the designated directory and writing to it
+> Persist records in an append-only file; scan it to retrieve the latest value for a key.
 
-- Interacting with files (_writing or reading_) requires us to utilize these packages:
-  - `os`:
-    - opening/closing file
-    - determining the file-open mode (create, append, write-only, .etc)
-  - `path/filepath`: os-aware utility functions for manipulating the filename path
-  - `bufio`: buffered I/O, for helping us optimizing the file read process by creating a new _READER_ which size is default to the original provided file size
-  - `io`:
-    - Read the value line by line in the loop
-    - Checking if the file read reaches EOF
-  - `encoding/binary`:
-    - Utilize `BigEndian` to convert array of bytes to number, or vice-versa. Helping us to know the length of the row's key and value
-- Row values are constructed by arranging the _byte arrays_ of the: **header**, **key**, then **value**
-- Typically, when interacting with files for writing and reading purpose, we need to have 2 distinct `OpenFile` sessions:
-  - 1 session for writing purpose. This one is initiated upon database `Open` once, which allows the system to do writes to the file across the process lifetime. The rationale is we can reduce the memory overhead by directly writing the contents to the file, which is open for write since the process starts
-  - 1 session for reading purpose. This one must be done specifically on the `Get` or similar methods which is responsible for reading the values from the target file. The rationale is we want to make sure the value retrieval does not get interrupted with write processes
-  - However, it is also possible to have more than 2 `OpenFile` sessions. The use case might be to speed up the write process nor when the write does not take the proper data ordering into account. When the `file.Close()` is invoked, all those sessions pointing to that particular file will be closed
+- `os`: open/close files and choose read, write, create, and append modes.
+- `path/filepath`: construct OS-aware file paths.
+- `bufio.NewReader`: buffer reads to reduce underlying read calls; its default buffer is 4 KiB, not the file's size.
+- `io.ReadFull`: fill a buffer with an exact byte count or return an error. Records are length-prefixed, not line-based.
+- `encoding/binary`: encode/decode the two `uint32` length fields in big-endian order.
+- Record layout: **8-byte header → key bytes → value bytes**.
+- My Stage 2 implementation kept a write handle open and opened a separate read handle for each `Get`. Two handles are not required, and separate handles do not provide concurrency safety.
+- Closing one independently opened handle does not close the others.
 
 ## Stage 3
 
@@ -82,11 +74,63 @@ occupies 4 binary bytes, not decimal text. The record headers start at offsets
 #### Stage 3 expectations
 
 - Implement an in-memory hash index for average O(1) key lookup. Reading the value still takes time proportional to its size.
-- After opening the file, `Open` scans the log to rebuild the index, mapping each key to its latest record's file offset—not a memory address.
+- After opening the file, `Open` scans the log to rebuild the index, mapping each key to its latest value's byte offset and size—not a memory address.
 - `Open` returns a usable `DB` only after file opening and index building succeed.
 - `Get` uses the index to locate records directly. After successfully appending a record, `Put` updates the index.
 - Persistent deletion is introduced in Stage 4.
 - If index building fails, `Open` cleans up opened resources and returns an error. The caller decides how to handle it; the database should not terminate the program.
+
+### What I implemented and learned
+
+#### One reusable file handle
+
+- `os.O_RDWR | os.O_CREATE | os.O_APPEND` allows reads, creates a missing file, and makes writes append at the end. It does not create missing parent directories.
+- Reusing one handle avoids repeated open/close overhead, not the cost of reading or writing bytes.
+- `ReadAt(buffer, offset)` fills the supplied buffer at an explicit byte offset without moving the file cursor. The buffer's length determines how many bytes it reads.
+
+#### Index and file-size tracking
+
+- The index is `map[string]Entry`, where `Entry` holds `FileOffset int64` and `ValueSize int64`. The offset points to the **value**, not its record header.
+- `Open`: open the file, record its size once, then scan headers and keys to rebuild the index. Later records replace earlier entries for the same key; values need not be loaded.
+- `Get`: look up the key, allocate a value-sized buffer, and perform one `ReadAt`. A missing key returns `ErrNotFound`.
+- `Put`: append the record, then update the index and tracked size only after a successful write:
+
+  ```text
+  value offset = old file size + 8 + key length
+  new file size = old file size + 8 + key length + value length
+  ```
+
+- Calling `Stat` before every write would work, but adds a filesystem operation even when the subsequent write fails. Tracking the size avoids that repeated call.
+- Wrap read/write errors with `%w` to add context while preserving their cause.
+- Trade-off: much faster lookups, but memory is needed for keys and metadata. Startup still scans the log, and reading a value costs time proportional to its size.
+
+#### Example: disk bytes and index
+
+Two records appended to an empty file:
+
+```text
+Record 1: 24 bytes
+Offset    0          4          8           16          24
+          | keyLen=8 | valLen=8 | guest:25  | Adhitama  |
+Bytes     |    4     |    4     |     8     |     8     |
+
+Record 2: 47 bytes
+Offset    24          28          32                         55                   71
+          | keyLen=23 | valLen=16 | reservation:RSV12345AIR | STAY_IN_PROGRESS |
+Bytes     |     4     |     4     |            23          |        16        |
+```
+
+The diagrams show field boundaries, not stored separators. Lengths are binary
+integers: `keyLen=8` is stored as `00 00 00 08`. The file contains 71 bytes.
+
+```text
+index["guest:25"]                = Entry{FileOffset: 16, ValueSize: 8}
+index["reservation:RSV12345AIR"] = Entry{FileOffset: 55, ValueSize: 16}
+```
+
+The saved benchmarks (`phase2-baseline.txt` and `phase3-index.txt`) show indexed
+lookups staying roughly flat at 353–369 ns across 1,000–50,000 keys, while log
+scans grow from about 39.5 µs to 1.59 ms.
 
 ## Stage 10
 
