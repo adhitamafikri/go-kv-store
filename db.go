@@ -19,6 +19,7 @@ var ErrCloseDBFile = errors.New("kv: failed closing database file")
 type DB struct {
 	dir   string
 	file  *os.File
+	fileSize int64
 	index keydir.IndexType
 }
 
@@ -28,6 +29,14 @@ func Open(dir string, opts Options) (*DB, error) {
 	if err != nil {
 		return nil, ErrOpenDBFile
 	}
+
+	// track the file size
+	stat, err := dbFile.Stat()
+	if err != nil {
+		dbFile.Close()
+		return nil, fmt.Errorf("kv: failed to get the file stat: %w", err)
+	}
+	fileSize := stat.Size()
 
 	// build the in-memory index
 	var offset int64 = 0
@@ -62,7 +71,7 @@ func Open(dir string, opts Options) (*DB, error) {
 		offset = offset + headerLength + int64(kLen) + int64(vLen)
 	}
 
-	return &DB{dir: dir, file: dbFile, index: index}, nil
+	return &DB{dir: dir, file: dbFile, fileSize: fileSize, index: index}, nil
 }
 
 // Old read: Log Scanning
@@ -144,13 +153,6 @@ func (db *DB) Put(key, value []byte) error {
 		return ErrOpenDBFile
 	}
 
-	// Get file size before write
-	fi, err := db.file.Stat()
-	if err != nil {
-		return fmt.Errorf("kv: error when getting file stat: %w", err)
-	}
-	initFileSize := fi.Size()
-
 	header := make([]byte, 8)
 	binary.BigEndian.PutUint32(header[0:4], kLen) // gets the key length
 	binary.BigEndian.PutUint32(header[4:8], vLen) // gets the value length
@@ -159,13 +161,16 @@ func (db *DB) Put(key, value []byte) error {
 	record := append(header, key...)
 	record = append(record, value...)
 
-	_, err = db.file.Write(record)
+	_, err := db.file.Write(record)
 	if err != nil {
 		return fmt.Errorf("kv: write: %w", err)
 	}
 
 	// Update the index
-	db.index[string(key)] = keydir.Entry{FileOffset: initFileSize + int64(len(header)) + int64(kLen), ValueSize: int64(vLen)}
+	db.index[string(key)] = keydir.Entry{FileOffset: db.fileSize + int64(len(header)) + int64(kLen), ValueSize: int64(vLen)}
+
+	// Update the tracked file size
+	db.fileSize = db.fileSize + int64(len(header)) + int64(kLen) + int64(vLen)
 
 	return nil
 }
