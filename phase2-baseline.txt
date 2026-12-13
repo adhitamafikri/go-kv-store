@@ -1,0 +1,15 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/adhitamafikri/go-kv-store
+cpu: Apple M5
+BenchmarkStage03_Get/keys=1000-10         	   29218	     38973 ns/op	   52637 B/op	    2008 allocs/op
+BenchmarkStage03_Get/keys=1000-10         	   30558	     39591 ns/op	   52637 B/op	    2008 allocs/op
+BenchmarkStage03_Get/keys=1000-10         	   30282	     39899 ns/op	   52637 B/op	    2008 allocs/op
+BenchmarkStage03_Get/keys=10000-10        	    3676	    321661 ns/op	  484831 B/op	   20009 allocs/op
+BenchmarkStage03_Get/keys=10000-10        	    3666	    323122 ns/op	  484831 B/op	   20009 allocs/op
+BenchmarkStage03_Get/keys=10000-10        	    3705	    323750 ns/op	  484831 B/op	   20009 allocs/op
+BenchmarkStage03_Get/keys=50000-10        	     742	   1588549 ns/op	 2405678 B/op	  100011 allocs/op
+BenchmarkStage03_Get/keys=50000-10        	     758	   1588479 ns/op	 2405677 B/op	  100011 allocs/op
+BenchmarkStage03_Get/keys=50000-10        	     756	   1592965 ns/op	 2405690 B/op	  100011 allocs/op
+PASS
+ok  	github.com/adhitamafikri/go-kv-store	14.139s
