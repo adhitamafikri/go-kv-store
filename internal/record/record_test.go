@@ -17,7 +17,7 @@ func TestEncode(t *testing.T) {
 	}
 	type expectedType struct {
 		encodedBytes []byte
-		err          error
+		wantErr          bool
 	}
 
 	tc := []TC[inputType, expectedType]{
@@ -32,7 +32,7 @@ func TestEncode(t *testing.T) {
 			},
 			expected: &expectedType{
 				encodedBytes: append([]byte{0, 0, 0, 0, 8, 0, 0, 0, 15}, []byte("guest:25Santorini Mario")...),
-				err:          nil,
+				wantErr:          false,
 			},
 		},
 		{
@@ -46,7 +46,7 @@ func TestEncode(t *testing.T) {
 			},
 			expected: &expectedType{
 				encodedBytes: append([]byte{0, 0, 0, 0, 22, 0, 0, 0, 0}, []byte("reservation:KZY12345MX")...),
-				err: nil,
+				wantErr: false,
 			},
 		},
 		{
@@ -60,7 +60,7 @@ func TestEncode(t *testing.T) {
 			},
 			expected: &expectedType{
 				encodedBytes: append([]byte{1, 0, 0, 0, 22, 0, 0, 0, 0}, []byte("reservation:KZY12345MX")...),
-				err: nil,
+				wantErr: false,
 			},
 		},
 	}
@@ -69,8 +69,16 @@ func TestEncode(t *testing.T) {
 		t.Run(c.title, func(t *testing.T) {
 			got, err := Encode(*c.input.record)
 
-			if err != c.expected.err {
-				t.Errorf("Encode() error - want: %v, got: %v", c.expected.err, err)
+			if (err != nil) != c.expected.wantErr {
+				t.Fatalf("Encode() error - want: %v, got: %v", c.expected.wantErr, err)
+			}
+
+			if c.expected.wantErr {
+				return
+			}
+
+			if got == nil {
+				t.Fatalf("Encode() error - want: %v, got: %v", c.expected.encodedBytes, got)
 			}
 
 			if !bytes.Equal(got, c.expected.encodedBytes) {
@@ -79,4 +87,102 @@ func TestEncode(t *testing.T) {
 		})
 	}
 }
-func TestDecode(t *testing.T) {}
+
+func TestDecode(t *testing.T) {
+	type inputType struct {
+		encodedBytes []byte
+	}
+	type expectedType struct {
+		record	*Record
+		wantErr		bool
+	}
+
+	tc := []TC[inputType, expectedType]{
+		{
+			title: "Produces the correct Record record-type from the supplied encoded byte-array",
+			input: &inputType{
+				encodedBytes: append([]byte{0, 0, 0, 0, 22, 0, 0, 0, 9}, []byte("reservation:KZY12345MXCOMPLETED")...),
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: KindRecord,
+					Key: []byte("reservation:KZY12345MX"),
+					Value: []byte("COMPLETED"),
+				},
+				wantErr: false,
+			},
+		},
+		{
+			title: "Produces the correct Record record-type with empty value from the supplied encoded byte-array",
+			input: &inputType{
+				encodedBytes: append([]byte{0, 0, 0, 0, 22, 0, 0, 0, 0}, []byte("reservation:KZY12345MX")...),
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: KindRecord,
+					Key: []byte("reservation:KZY12345MX"),
+					Value: []byte(""),
+				},
+				wantErr: false,
+			},
+		},
+		{
+			title: "Produces the correct Tombstone record-type from the supplied encoded byte-array",
+			input: &inputType{
+				encodedBytes: append([]byte{1, 0, 0, 0, 39, 0, 0, 0, 0}, []byte("reservation:TENANT_KZSTY:RSV123456KZSTY")...),
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: KindTombstone,
+					Key: []byte("reservation:TENANT_KZSTY:RSV123456KZSTY"),
+					Value: []byte(""),
+				},
+				wantErr: false,
+			},
+		},
+		{
+			title: "Errors when the supplied encodedBytes parameter is malformed",
+			input: &inputType{
+				encodedBytes: []byte{0},
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: KindRecord,
+					Key: nil,
+					Value: nil,
+				},
+				wantErr: true,
+			},
+		},
+	}
+
+	for _, c := range tc {
+		t.Run(c.title, func(t *testing.T){
+			got, err := Decode(c.input.encodedBytes)
+
+			if (err != nil) != c.expected.wantErr {
+				t.Fatalf("Decode() error - want: %v, got: %v", c.expected.wantErr, err)
+			}
+
+			if c.expected.wantErr {
+				return
+			}
+
+			if got == nil {
+				t.Fatalf("Decode() error - want: %v, got: %v", c.expected.record, got)
+			}
+
+			if got.Kind != c.expected.record.Kind {
+				t.Errorf("Decode() Kind - want: %v, got: %v", c.expected.record.Kind, got.Kind)
+			}
+
+			if !bytes.Equal(got.Key, c.expected.record.Key) {
+				t.Errorf("Decode() Key - want: %v, got: %v", c.expected.record.Key, got.Key)
+			}
+
+			if !bytes.Equal(got.Value, c.expected.record.Value) {
+				t.Errorf("Decode() Value - want: %v, got: %v", c.expected.record.Value, got.Value)
+			}
+		})
+	}
+}
