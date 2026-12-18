@@ -11,18 +11,19 @@ import (
 const HeaderSize = 9
 
 type Kind byte
+
 const (
 	KindRecord Kind = iota
 	KindTombstone
 )
 
 type Record struct {
-	Kind Kind
-	Key []byte
+	Kind  Kind
+	Key   []byte
 	Value []byte
 }
 
-func Encode (r Record) ([]byte, error) {
+func Encode(r Record) ([]byte, error) {
 	headerBytes := make([]byte, HeaderSize)
 	headerBytes[0] = byte(r.Kind)
 	binary.BigEndian.PutUint32(headerBytes[1:5], uint32(len(r.Key)))
@@ -34,7 +35,7 @@ func Encode (r Record) ([]byte, error) {
 	return headerBytes, nil
 }
 
-func Decode (b []byte) (*Record, error){
+func Decode(b []byte) (*Record, error) {
 	if len(b) >= HeaderSize {
 		kind := Kind(b[0])
 		if kind != Kind(KindRecord) && kind != Kind(KindTombstone) {
@@ -54,8 +55,8 @@ func Decode (b []byte) (*Record, error){
 			return nil, fmt.Errorf("kv: Decode() failed - incomplete record")
 		}
 		return &Record{
-			Kind: Kind(b[0]),
-			Key: b[keyStarts:valueStarts],
+			Kind:  Kind(b[0]),
+			Key:   b[keyStarts:valueStarts],
 			Value: b[valueStarts:recordEnds],
 		}, nil
 	}
