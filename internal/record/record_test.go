@@ -154,6 +154,42 @@ func TestDecode(t *testing.T) {
 				wantErr: true,
 			},
 		},
+		{
+			title: "Returns error if the record has unknown Kind",
+			input: &inputType{
+				// Complete record: only kind 3 is invalid.
+				encodedBytes: append(
+					[]byte{3, 0, 0, 0, 16, 0, 0, 0, 63},
+					[]byte("product:prd12345{id: '12345', sku: 'SKU-1230', name: 'Product 1', seller_id: 2}")...,
+				),
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: 3,
+					Key: []byte("product:prd12345"),
+					Value: []byte("{id: '12345', sku: 'SKU-1230', name: 'Product 1', seller_id: 2}"),
+				},
+				wantErr: true,
+			},
+		},
+		{
+			title: "Returns error if the record has truncated value",
+			input: &inputType{
+				// Valid kind and complete key; declares 63 value bytes, supplies fewer.
+				encodedBytes: append(
+					[]byte{0, 0, 0, 0, 16, 0, 0, 0, 63},
+					[]byte("product:prd12345{id: '12345'")...,
+				),
+			},
+			expected: &expectedType{
+				record: &Record{
+					Kind: KindRecord,
+					Key: []byte("product:prd12345"),
+					Value: []byte("{id: '12345', sku: 'SKU-1230', name: 'Product 1', seller_id: 2}"),
+				},
+				wantErr: true,
+			},
+		},
 	}
 
 	for _, c := range tc {
