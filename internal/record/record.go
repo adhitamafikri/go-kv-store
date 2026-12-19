@@ -39,7 +39,7 @@ func Decode(b []byte) (*Record, error) {
 	if len(b) >= HeaderSize {
 		kind := Kind(b[0])
 		if kind != Kind(KindRecord) && kind != Kind(KindTombstone) {
-			return nil, fmt.Errorf("kv: unknown kind of record")
+			return nil, fmt.Errorf("record: decode: unknown kind %d", kind)
 		}
 
 		kLen := binary.BigEndian.Uint32(b[1:5])
@@ -52,7 +52,7 @@ func Decode(b []byte) (*Record, error) {
 		recordEnds := uint64(HeaderSize) + uint64(kLen) + uint64(vLen)
 
 		if recordEnds > uint64(len(b)) {
-			return nil, fmt.Errorf("kv: Decode() failed - incomplete record")
+			return nil, fmt.Errorf("record: decode: incomplete record: got %d bytes, need %d", len(b), recordEnds)
 		}
 		return &Record{
 			Kind:  Kind(b[0]),
@@ -60,5 +60,5 @@ func Decode(b []byte) (*Record, error) {
 			Value: b[valueStarts:recordEnds],
 		}, nil
 	}
-	return nil, fmt.Errorf("kv: failed decoding")
+	return nil, fmt.Errorf("record: decode: header too short: got %d bytes, need %d", len(b), HeaderSize)
 }
