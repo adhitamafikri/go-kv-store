@@ -153,6 +153,34 @@ The saved benchmarks (`phase2-baseline.txt` and `phase3-index.txt`) show indexed
 lookups staying roughly flat at 353–369 ns across 1,000–50,000 keys, while log
 scans grow from about 39.5 µs to 1.59 ms.
 
+## Stage 4 — Tombstones
+
+> Persist deletion without modifying old records in the append-only log.
+
+- The header now includes a **one-byte kind**, not one bit: `[kind: 1][key length: 4][value length: 4]`. Header size increases from 8 to **9 bytes**; the Stage 3 examples above describe the older format.
+- `KindRecord = 0` means a put; `KindTombstone = 1` means a deletion. An empty value is still valid: **kind, not value length, determines deletion**.
+- `Delete` checks the index, appends a key-only tombstone, then removes the index entry and advances the tracked file size after a successful write. Missing keys return `nil`; empty keys return `ErrEmptyKey`.
+- Deletion becomes visible immediately, but old key/value bytes remain on disk until compaction.
+- `Open` replays records in file order: puts add/replace index entries; tombstones remove them. A later put restores a deleted key, including after restart.
+
+  ```text
+  Log order                  Index state for guest:25
+  PUT "Adhitama"          ->  present
+  DELETE                 ->  absent
+  PUT "Ayu"              ->  present, pointing to "Ayu"
+  ```
+
+- `internal/record` owns `Record`, `Kind`, and the `Encode`/`Decode` functions. This separates binary-format logic from DB operations and allows independent table-driven tests.
+- `Encode` builds header + key + value bytes in memory; it does not write the file.
+- `Decode` validates header size, kind, and record boundaries before slicing. Widen decoded lengths **before addition** to avoid `uint32` overflow. Returned key/value slices share the input buffer.
+- Unlike Stage 3's key-only scan, the current `Open` reads a header, calculates the full record size, then reads the whole record for `Decode`.
+- New value offset: `old file size + 9 + key length`. After writing, advance the tracked size by `len(encodedBytes)`.
+- Errors use package/operation context and `%w` for underlying causes. Sentinels such as `ErrNotFound` and `ErrEmptyKey` identify recognizable API conditions.
+- `Open` now uses `os.MkdirAll` before opening the data file, fulfilling Stage 1's missing-directory requirement.
+- Limitations: old 8-byte-header files are incompatible; checksum verification, allocation limits, and recovery from partial writes belong to Stage 5. Successful writes here do not imply crash-durable storage.
+
+See [Stage 4 — Tombstones](docs/stage-04-tombstones.md) for byte layouts and operation walkthroughs.
+
 ## Stage 10
 
 TBD
