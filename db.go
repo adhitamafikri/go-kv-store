@@ -22,8 +22,11 @@ type DB struct {
 }
 
 func Open(dir string, opts Options) (*DB, error) {
+	err := os.MkdirAll(dir, 0o755)
+	if err != nil {
+		return nil, fmt.Errorf("kv: open: %w", err)
+	}
 	dbFile, err := os.OpenFile(filepath.Join(dir, "000001.data"), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o644)
-
 	if err != nil {
 		return nil, fmt.Errorf("kv: open: %w", err)
 	}
