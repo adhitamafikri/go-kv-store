@@ -11,7 +11,6 @@ import (
 // Because the header will be 13 bytes
 // Record byte sequence signature: [crc32: 4 bytes][kind: 1 byte][key length: 4 bytes][value length: 4 bytes][key][value]
 // Record header: [crc32: 4 bytes][kind: 1 byte][key length: 4 bytes][value length: 4 bytes]
-//
 const HeaderSize = 13
 
 // ErrCorrupt indicates an invalid or incomplete encoded record.

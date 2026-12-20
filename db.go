@@ -2,13 +2,12 @@ package kv
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/adhitamafikri/go-kv-store/internal/engine"
 	"github.com/adhitamafikri/go-kv-store/internal/keydir"
 	"github.com/adhitamafikri/go-kv-store/internal/record"
 )
@@ -31,60 +30,10 @@ func Open(dir string, opts Options) (*DB, error) {
 		return nil, fmt.Errorf("kv: open: %w", err)
 	}
 
-	// track the file size
-	stat, err := dbFile.Stat()
+	index, fileSize, err := engine.Recover(dbFile)
 	if err != nil {
 		dbFile.Close()
-		return nil, fmt.Errorf("kv: open: stat data file: %w", err)
-	}
-	fileSize := stat.Size()
-
-	// build the in-memory index
-	var offset int64 = 0
-	header := make([]byte, record.HeaderSize)
-	index := make(keydir.IndexType)
-	for {
-		bytesRead, err := dbFile.ReadAt(header, offset)
-		if bytesRead == 0 && err == io.EOF {
-			break
-		}
-		if err != nil {
-			dbFile.Close()
-			return nil, fmt.Errorf("kv: open: read header at offset %d: %w", offset, err)
-		}
-
-		kLen := binary.BigEndian.Uint32(header[1:5]) // gets the key length
-		vLen := binary.BigEndian.Uint32(header[5:9]) // gets the value length
-		fullRecSize := uint64(record.HeaderSize) + uint64(kLen) + uint64(vLen)
-
-		buf := make([]byte, fullRecSize)
-		_, err = dbFile.ReadAt(buf, offset)
-		if err != nil {
-			dbFile.Close()
-			return nil, fmt.Errorf("kv: open: read record at offset %d: %w", offset, err)
-		}
-
-		decodedRecord, err := record.Decode(buf)
-		if err != nil {
-			dbFile.Close()
-			return nil, fmt.Errorf("kv: open: decode record at offset %d: %w", offset, err)
-		}
-
-		switch decodedRecord.Kind {
-		case record.KindRecord:
-			index[string(decodedRecord.Key)] = keydir.Entry{
-				FileOffset: offset + record.HeaderSize + int64(len(decodedRecord.Key)),
-				ValueSize:  int64(len(decodedRecord.Value)),
-			}
-		case record.KindTombstone:
-			delete(index, string(decodedRecord.Key))
-		default:
-			dbFile.Close()
-			return nil, fmt.Errorf("kv: open: unknown record kind %d at offset %d", decodedRecord.Kind, offset)
-		}
-
-		// advance the offset
-		offset = offset + record.HeaderSize + int64(len(decodedRecord.Key)) + int64(len(decodedRecord.Value))
+		return nil, fmt.Errorf("kv: engine recovery: %w", err)
 	}
 
 	return &DB{file: dbFile, fileSize: fileSize, index: index}, nil

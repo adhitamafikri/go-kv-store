@@ -181,6 +181,34 @@ scans grow from about 39.5 µs to 1.59 ms.
 
 See [Stage 4 — Tombstones](docs/stage-04-tombstones.md) for byte layouts and operation walkthroughs.
 
+## Stage 5 — Crash recovery
+
+> Validate the log, preserve its valid prefix, and make future appends reachable.
+
+- Records now begin with a **4-byte CRC32**. The header is **13 bytes**: `[CRC: 4][kind: 1][key length: 4][value length: 4]`.
+- `crc32.ChecksumIEEE` covers the kind, both lengths, and actual key/value bytes—not the checksum field itself. CRC32 detects accidental corruption; it is not cryptographic protection or proof of crash durability.
+- `Encode` builds the entire record, computes CRC over `[4:]`, then writes the checksum into `[0:4]` in big-endian order.
+- `Decode` checks boundaries, recalculates CRC over `[4:recordEnd]`, and compares it with the stored CRC before returning the record.
+- `internal/engine.Recover` validates records and rebuilds the index in **one pass**. `Open` owns the file handle and closes it if recovery fails.
+- Recovery reads lengths from `[5:9]` and `[9:13]`, widens them before addition, and checks the declared size against remaining file bytes **before allocating**.
+- Only validated records update the index and advance `offset`. At an incomplete header, impossible record size, or corrupt record, stop; do not search for later records.
+
+  ```text
+  Before: [valid records][first invalid record][later bytes]
+           0             offset
+  After:  [valid records]
+           0             offset = recovered file size
+  ```
+
+- After the scan, `file.Truncate(offset)` removes the invalid tail. Returning `offset` supplies the new file size without another `Stat`. Truncation is essential: otherwise new appends could remain hidden behind corruption on the next restart.
+- Genuine filesystem errors propagate; they must not be silently treated as corrupt data.
+- `%w` preserves an error chain. `errors.Is(err, record.ErrCorrupt)` finds the sentinel even inside descriptive wrappers; `==` only checks directly. `errors.As` finds a particular error type.
+- Exact-byte fixtures are generated independently with Python's `struct` and `zlib`; `make record-fixture` prints Go literals without calling our encoder.
+- Scope limitation: a failed `Put` or `Delete` returns an error—it does **not** automatically terminate the program. Partial bytes may remain. Safely continuing writes in that same session is deferred; current repair happens during the next `Open`.
+- Recovery does not call `Sync`, impose a separate maximum record size, or migrate old formats. Those are separate concerns; fitting inside the file is not a fixed memory-use limit.
+
+See [Stage 5 — Crash recovery](docs/stage-05-crash-recovery.md) for byte positions, recovery diagrams, and verification commands.
+
 ## Stage 10
 
 TBD
