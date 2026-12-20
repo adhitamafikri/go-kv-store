@@ -18,6 +18,7 @@ type DB struct {
 	file     *os.File
 	fileSize int64
 	index    keydir.IndexType
+	engine *engine.Engine
 }
 
 func Open(dir string, opts Options) (*DB, error) {
@@ -30,13 +31,19 @@ func Open(dir string, opts Options) (*DB, error) {
 		return nil, fmt.Errorf("kv: open: %w", err)
 	}
 
+	eng, err := engine.NewEngine(dir, opts.MaxFileSize)
+	if err != nil {
+		dbFile.Close()
+		return nil, fmt.Errorf("kv: open: %w", err)
+	}
+
 	index, fileSize, err := engine.Recover(dbFile)
 	if err != nil {
 		dbFile.Close()
 		return nil, fmt.Errorf("kv: open: %w", err)
 	}
 
-	return &DB{file: dbFile, fileSize: fileSize, index: index}, nil
+	return &DB{file: dbFile, fileSize: fileSize, index: index, engine: eng}, nil
 }
 
 func (db *DB) Get(key []byte) ([]byte, error) {

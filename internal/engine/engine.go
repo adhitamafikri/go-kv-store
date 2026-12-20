@@ -5,10 +5,112 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/adhitamafikri/go-kv-store/internal/keydir"
 	"github.com/adhitamafikri/go-kv-store/internal/record"
 )
+
+const defaultMaxSegmentSize int64 = 64 * 1024 * 1024
+
+type Engine struct {
+	dbDir string
+	segments map[uint32]*os.File
+	activeSegment uint32
+	activeSegmentSize int64
+	maxSegmentSize int64
+}
+
+func getFileSize(file *os.File) (fileSize int64, err error) {
+	stat, err := file.Stat()
+	if err != nil {
+		return fileSize, fmt.Errorf("getFileSize: %w", err)
+	}
+	fileSize = stat.Size()
+	return fileSize, nil
+}
+
+func closeSegments(engine *Engine) {
+	for _, v := range engine.segments {
+		v.Close()
+	}
+}
+
+func NewEngine(dbDir string, maxSegmentSize int64) (*Engine, error) {
+	if maxSegmentSize == 0 {
+		maxSegmentSize = defaultMaxSegmentSize
+	}
+
+	err := os.MkdirAll(dbDir, 0o755)
+	if err != nil {
+		return nil, fmt.Errorf("engine: new engine: mkdirall: %w", err)
+	}
+
+	matches, err := filepath.Glob(filepath.Join(dbDir, "*.data"))
+	if err != nil {
+		return nil, fmt.Errorf("engine: new engine: filepath glob: %w", err)
+	}
+	matchesLen := len(matches)
+
+	eng := &Engine{
+		dbDir: dbDir,
+		segments: make(map[uint32]*os.File),
+		maxSegmentSize: maxSegmentSize,
+	}
+
+	if matchesLen == 0 {
+		file, err := os.OpenFile(filepath.Join(dbDir, "000001.data"), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, fmt.Errorf("engine: new engine: open: %w", err)
+		}
+		eng.segments[1] = file
+		eng.activeSegment = 1
+		size, err := getFileSize(eng.segments[eng.activeSegment])
+		if err != nil {
+			closeSegments(eng)
+			return nil, fmt.Errorf("engine: new engine: getFileSize: %w", err)
+		}
+		eng.activeSegmentSize = size
+
+		return eng, nil
+	}
+
+	for i, m := range matches {
+		id, err := strconv.ParseUint(strings.TrimSuffix(filepath.Base(m), ".data"), 10, 32)
+		if err != nil {
+			closeSegments(eng)
+			return nil, fmt.Errorf("engine: new engine: parse uint from glob match: %w", err)
+		}
+
+		var flag int
+		isActive := i == matchesLen-1
+		if isActive {
+			flag = os.O_RDWR|os.O_APPEND
+		} else {
+			flag = os.O_RDONLY
+		}
+		file, err := os.OpenFile(m, flag, 0o644)
+		if err != nil {
+			closeSegments(eng)
+			return nil, fmt.Errorf("engine: new engine: open file handler: %w", err)
+		}
+
+		eng.segments[uint32(id)] = file
+		if isActive {
+			eng.activeSegment = uint32(id)
+			size, err := getFileSize(eng.segments[eng.activeSegment])
+			if err != nil {
+				closeSegments(eng)
+				return nil, fmt.Errorf("engine: new engine: getFileSize: %w", err)
+			}
+			eng.activeSegmentSize = size
+		}
+	}
+
+	return eng, nil
+}
 
 func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 	offset = 0
