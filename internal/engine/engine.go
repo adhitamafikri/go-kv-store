@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,7 @@ import (
 
 func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 	offset = 0
-	header := make([]byte, record.HeaderSize)
+	b := make([]byte, record.HeaderSize)
 	index = make(keydir.IndexType)
 
 	stat, err := file.Stat()
@@ -23,7 +22,7 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 	fileSize := stat.Size()
 
 	for {
-		_, err := file.ReadAt(header, offset)
+		_, err := file.ReadAt(b, offset)
 		if err == io.EOF {
 			break
 		}
@@ -31,14 +30,14 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 			return index, offset, fmt.Errorf("engine: recover: read header at offset %d: %w", offset, err)
 		}
 
-		kLen := binary.BigEndian.Uint32(header[5:9])  // gets the key length
-		vLen := binary.BigEndian.Uint32(header[9:13]) // gets the value length
-		fullRecSize := uint64(record.HeaderSize) + uint64(kLen) + uint64(vLen)
-
+		header, err := record.ParseHeader(b)
+		if err != nil {
+			return index, offset, fmt.Errorf("engine: recover: parse header: %w", err)
+		}
 		remainingBytes := fileSize - offset
 
-		if fullRecSize <= uint64(remainingBytes) {
-			buf := make([]byte, fullRecSize)
+		if header.RecordSize <= uint64(remainingBytes) {
+			buf := make([]byte, header.RecordSize)
 			_, err = file.ReadAt(buf, offset)
 			if err != nil {
 				return index, offset, fmt.Errorf("engine: recover: read record at offset %d: %w", offset, err)

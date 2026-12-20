@@ -99,7 +99,11 @@ Checked against the artifact's requirements, hints, and structure notes on 2026-
 
 ## Handoffs
 
-- When asked for a checkpoint or handoff, create a Markdown file in `handoffs/` named `YYYY-MM-DD_HH-MM-SS_short-topic.md`, using the current local date and time. Create the directory if needed.
+- When asked for a checkpoint or handoff, create a Markdown file in `handoffs/` named `YYYY-MM-DD_HH-MM-SS_<harness>_short-topic.md`, using the current local date and time. Create the directory if needed.
+  - `<harness>` is the lowercase name of the agent writing it, such as `claude` or `opencode`. Example: `2026-12-20_11-52-40_claude_error-handling.md`.
+  - Put the timestamp first so handoffs from every harness sort together by time; the latest file is the one to resume from.
+  - Use `_` between the parts and `-` inside them (date, time, topic).
+- Name the writing harness inside the file too, and the developer's primary mentor session if a different agent is reviewing.
 - Include the full timestamp with timezone offset inside the file. Write a new file for each checkpoint; never overwrite an earlier handoff.
 - Keep it concise and self-contained for another agent. Include:
   - Current stage, goal, and relevant course requirements.

@@ -215,4 +215,17 @@ TBD
 
 ## Closing
 
-TBD
+### Post-course review — deferred design decisions
+
+These are optional hardening topics, not unfinished Stage 5 course requirements.
+Revisit after completing the course; do not treat the options below as settled policies.
+
+- [ ] **Unknown kinds and format compatibility:** currently, an unknown kind is `ErrCorrupt` and recovery truncates at it. Consider distinguishing unsupported formats from corruption so a newer-format file fails to open without being modified. Decide how to identify versions; a valid CRC alone does not establish compatibility.
+- [ ] **Durability policy:** decide when to call `Sync` after recovery truncation and during normal writes. Define what successful operations guarantee under process crashes versus power loss; synchronizing truncation alone does not make later appends durable.
+- [ ] **Failed appends within a session:** choose rollback or refusal of further writes until reopening. Cover both `Put` and `Delete`, including failure of rollback itself. A write error does not automatically terminate the process.
+- [ ] **Closed-database contract:** define behavior after `Close`, including repeated closes, before introducing an `ErrClosed` sentinel. A nil file handle is not itself proof that the DB was closed.
+- [ ] **Allocation limits:** consider a documented maximum record size in addition to remaining-file checks, with validation before allocation and before narrowing lengths to `uint32`.
+
+**Near-term cleanup, separate from this deferred list:** centralize header parsing
+in `internal/record` before Stage 6 introduces segment scanning. This is a
+recommended refactor, not an unmet course requirement.

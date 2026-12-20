@@ -29,6 +29,34 @@ type Record struct {
 	Value []byte
 }
 
+type Header struct {
+	RecordSize uint64
+	KLen       uint32
+	VLen       uint32
+	KStart     uint64
+	VStart     uint64
+}
+
+func ParseHeader(b []byte) (Header, error) {
+	if len(b) < HeaderSize {
+		return Header{}, fmt.Errorf("record: parse header: header length: %w", ErrCorrupt)
+	}
+
+	kLen := binary.BigEndian.Uint32(b[5:9])  // gets the key length
+	vLen := binary.BigEndian.Uint32(b[9:13]) // gets the value length
+	kStart := uint64(HeaderSize)
+	vStart := kStart + uint64(kLen)
+	recordSize := vStart + uint64(vLen)
+
+	return Header{
+		RecordSize: recordSize,
+		KLen:       kLen,
+		VLen:       vLen,
+		KStart:     kStart,
+		VStart:     vStart,
+	}, nil
+}
+
 func Encode(r Record) ([]byte, error) {
 	headerBytes := make([]byte, HeaderSize)
 
@@ -52,25 +80,21 @@ func Decode(b []byte) (*Record, error) {
 			return nil, fmt.Errorf("record: decode: unknown kind %d: %w", kind, ErrCorrupt)
 		}
 
-		kLen := binary.BigEndian.Uint32(b[5:9])
-		vLen := binary.BigEndian.Uint32(b[9:13])
-
-		keyStarts := HeaderSize
-
-		// Widen them first to uint64 before doing the calculation to prevent uint32 overflow
-		valueStarts := uint64(HeaderSize) + uint64(kLen)
-		recordEnds := uint64(HeaderSize) + uint64(kLen) + uint64(vLen)
-
-		if recordEnds > uint64(len(b)) {
-			return nil, fmt.Errorf("record: decode: incomplete record: got %d bytes, need %d: %w", len(b), recordEnds, ErrCorrupt)
+		header, err := ParseHeader(b)
+		if err != nil {
+			return nil, fmt.Errorf("record: decode: parse header: %w", err)
 		}
 
-		checksum := crc32.ChecksumIEEE(b[4:recordEnds])
+		if header.RecordSize > uint64(len(b)) {
+			return nil, fmt.Errorf("record: decode: incomplete record: got %d bytes, need %d: %w", len(b), header.RecordSize, ErrCorrupt)
+		}
+
+		checksum := crc32.ChecksumIEEE(b[4:header.RecordSize])
 		if checksum == binary.BigEndian.Uint32(b[0:4]) {
 			return &Record{
 				Kind:  Kind(b[4]),
-				Key:   b[keyStarts:valueStarts],
-				Value: b[valueStarts:recordEnds],
+				Key:   b[header.KStart:header.VStart],
+				Value: b[header.VStart:header.RecordSize],
 			}, nil
 		}
 
