@@ -33,7 +33,7 @@ func Open(dir string, opts Options) (*DB, error) {
 	index, fileSize, err := engine.Recover(dbFile)
 	if err != nil {
 		dbFile.Close()
-		return nil, fmt.Errorf("kv: engine recovery: %w", err)
+		return nil, fmt.Errorf("kv: open: %w", err)
 	}
 
 	return &DB{file: dbFile, fileSize: fileSize, index: index}, nil
@@ -61,7 +61,7 @@ func (db *DB) Put(key, value []byte) error {
 	}
 
 	if db.file == nil {
-		return fmt.Errorf("kv: put: append record: %w", os.ErrInvalid)
+		return fmt.Errorf("kv: put: file handle unavailable: %w", os.ErrInvalid)
 	}
 
 	encodedBytes, err := record.Encode(record.Record{

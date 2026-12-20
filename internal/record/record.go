@@ -49,7 +49,7 @@ func Decode(b []byte) (*Record, error) {
 	if len(b) >= HeaderSize {
 		kind := Kind(b[4])
 		if kind != Kind(KindRecord) && kind != Kind(KindTombstone) {
-			return nil, fmt.Errorf("%w: decode: unknown kind %d", ErrCorrupt, kind)
+			return nil, fmt.Errorf("record: decode: unknown kind %d: %w", kind, ErrCorrupt)
 		}
 
 		kLen := binary.BigEndian.Uint32(b[5:9])
@@ -62,7 +62,7 @@ func Decode(b []byte) (*Record, error) {
 		recordEnds := uint64(HeaderSize) + uint64(kLen) + uint64(vLen)
 
 		if recordEnds > uint64(len(b)) {
-			return nil, fmt.Errorf("%w: decode: incomplete record: got %d bytes, need %d", ErrCorrupt, len(b), recordEnds)
+			return nil, fmt.Errorf("record: decode: incomplete record: got %d bytes, need %d: %w", len(b), recordEnds, ErrCorrupt)
 		}
 
 		checksum := crc32.ChecksumIEEE(b[4:recordEnds])
@@ -74,7 +74,7 @@ func Decode(b []byte) (*Record, error) {
 			}, nil
 		}
 
-		return nil, fmt.Errorf("%w: decode: checksum mismatch: stored %08x, calculated %08x", ErrCorrupt, binary.BigEndian.Uint32(b[0:4]), checksum)
+		return nil, fmt.Errorf("record: decode: checksum mismatch: stored %08x, calculated %08x: %w", binary.BigEndian.Uint32(b[0:4]), checksum, ErrCorrupt)
 	}
-	return nil, fmt.Errorf("%w: decode: header too short: got %d bytes, need %d", ErrCorrupt, len(b), HeaderSize)
+	return nil, fmt.Errorf("record: decode: header too short: got %d bytes, need %d: %w", len(b), HeaderSize, ErrCorrupt)
 }

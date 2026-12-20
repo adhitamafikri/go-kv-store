@@ -19,7 +19,7 @@ func (s *Server) Serve(l net.Listener) error {
 }
 
 // Used inStage 10
-var ErrServerClosed = errors.New("kv: Server closed")
+var ErrServerClosed = errors.New("server: closed")
 
 func (s *Server) Shutdown(ctx context.Context) error {
 	return nil

@@ -18,7 +18,7 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 
 	stat, err := file.Stat()
 	if err != nil {
-		return index, offset, fmt.Errorf("engine: file stat: %w", err)
+		return index, offset, fmt.Errorf("engine: recover: stat data file: %w", err)
 	}
 	fileSize := stat.Size()
 
@@ -28,10 +28,10 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 			break
 		}
 		if err != nil {
-			return index, offset, fmt.Errorf("engine: record: read header at offset %d: %w", offset, err)
+			return index, offset, fmt.Errorf("engine: recover: read header at offset %d: %w", offset, err)
 		}
 
-		kLen := binary.BigEndian.Uint32(header[5:9]) // gets the key length
+		kLen := binary.BigEndian.Uint32(header[5:9])  // gets the key length
 		vLen := binary.BigEndian.Uint32(header[9:13]) // gets the value length
 		fullRecSize := uint64(record.HeaderSize) + uint64(kLen) + uint64(vLen)
 
@@ -41,7 +41,7 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 			buf := make([]byte, fullRecSize)
 			_, err = file.ReadAt(buf, offset)
 			if err != nil {
-				return index, offset, fmt.Errorf("engine: record: read record at offset %d: %w", offset, err)
+				return index, offset, fmt.Errorf("engine: recover: read record at offset %d: %w", offset, err)
 			}
 
 			rec, err := record.Decode(buf)
@@ -49,19 +49,19 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 				break
 			}
 			if err != nil {
-				return index, offset, fmt.Errorf("engine: recover: decode record at offset: %d: %w", offset, err)
+				return index, offset, fmt.Errorf("engine: recover: decode record at offset %d: %w", offset, err)
 			}
 
 			switch rec.Kind {
-				case record.KindRecord:
-					index[string(rec.Key)] = keydir.Entry{
-						FileOffset: offset + record.HeaderSize + int64(len(rec.Key)),
-						ValueSize:  int64(len(rec.Value)),
-					}
-				case record.KindTombstone:
-					delete(index, string(rec.Key))
-				default:
-					return index, offset, fmt.Errorf("engine: recover: unknown record kind %d at offset %d", rec.Kind, offset)
+			case record.KindRecord:
+				index[string(rec.Key)] = keydir.Entry{
+					FileOffset: offset + record.HeaderSize + int64(len(rec.Key)),
+					ValueSize:  int64(len(rec.Value)),
+				}
+			case record.KindTombstone:
+				delete(index, string(rec.Key))
+			default:
+				return index, offset, fmt.Errorf("engine: recover: unknown record kind %d at offset %d", rec.Kind, offset)
 			}
 
 			offset = offset + record.HeaderSize + int64(len(rec.Key)) + int64(len(rec.Value))
@@ -72,7 +72,7 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 
 	err = file.Truncate(offset)
 	if err != nil {
-		return index, offset, fmt.Errorf("engine: truncation failed: %w", err)
+		return index, offset, fmt.Errorf("engine: recover: truncate data file to %d bytes: %w", offset, err)
 	}
 
 	return index, offset, nil
