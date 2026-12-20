@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -21,6 +23,7 @@ type Engine struct {
 	activeSegment uint32
 	activeSegmentSize int64
 	maxSegmentSize int64
+	index keydir.IndexType
 }
 
 func getFileSize(file *os.File) (fileSize int64, err error) {
@@ -58,6 +61,7 @@ func NewEngine(dbDir string, maxSegmentSize int64) (*Engine, error) {
 		dbDir: dbDir,
 		segments: make(map[uint32]*os.File),
 		maxSegmentSize: maxSegmentSize,
+		index: make(keydir.IndexType),
 	}
 
 	if matchesLen == 0 {
@@ -109,7 +113,13 @@ func NewEngine(dbDir string, maxSegmentSize int64) (*Engine, error) {
 		}
 	}
 
-	return eng, nil
+	engine, err := RecoverNew(eng)
+	if err != nil {
+		closeSegments(eng)
+		return nil, fmt.Errorf("engine: new engine: recover new: %w", err)
+	}
+
+	return engine, nil
 }
 
 func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
@@ -177,4 +187,82 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 	}
 
 	return index, offset, nil
+}
+
+func RecoverNew(engine *Engine) (*Engine, error) {
+	// collect segment ids and sort them
+	var segIds []uint32
+	for id, _ := range engine.segments{
+		segIds = append(segIds, id)
+	}
+	slices.Sort(segIds)
+
+	for _, id := range segIds{
+		var offset int64 = 0
+		b := make([]byte, record.HeaderSize)
+
+		size, err := getFileSize(engine.segments[id])
+		if err != nil {
+			return engine, fmt.Errorf("engine: recover: getFileSize: %w", err)
+		}
+
+		for {
+			_, err := engine.segments[id].ReadAt(b, offset)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return engine, fmt.Errorf("engine: recover: read header at offset %d: %w", offset, err)
+			}
+
+			header, err := record.ParseHeader(b)
+			if err != nil {
+				return engine, fmt.Errorf("engine: recover: parse header: %w", err)
+			}
+			remainingBytes := size - offset
+
+			if header.RecordSize <= uint64(remainingBytes) {
+				buf := make([]byte, header.RecordSize)
+				_, err = engine.segments[id].ReadAt(buf, offset)
+				if err != nil {
+					return engine, fmt.Errorf("engine: recover: read record at offset %d: %w", offset, err)
+				}
+
+				rec, err := record.Decode(buf)
+				if errors.Is(err, record.ErrCorrupt) {
+					break
+				}
+				if err != nil {
+					return engine, fmt.Errorf("engine: recover: decode record at offset %d: %w", offset, err)
+				}
+
+				switch rec.Kind {
+				case record.KindRecord:
+					engine.index[string(rec.Key)] = keydir.Entry{
+						Segment: id,
+						FileOffset: offset + record.HeaderSize + int64(len(rec.Key)),
+						ValueSize:  int64(len(rec.Value)),
+					}
+				case record.KindTombstone:
+					delete(engine.index, string(rec.Key))
+				default:
+					return engine, fmt.Errorf("engine: recover: unknown record kind %d at offset %d", rec.Kind, offset)
+				}
+
+				offset = offset + record.HeaderSize + int64(len(rec.Key)) + int64(len(rec.Value))
+			} else {
+				break
+			}
+		}
+
+		if id == engine.activeSegment {
+			err = engine.segments[id].Truncate(offset)
+			if err != nil {
+				return engine, fmt.Errorf("engine: recover: truncate data file to %d bytes: %w", offset, err)
+			}
+			engine.activeSegmentSize = offset
+		}
+	}
+
+	return engine, nil
 }
