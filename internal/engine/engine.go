@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -15,15 +14,108 @@ import (
 	"github.com/adhitamafikri/go-kv-store/internal/record"
 )
 
+var ErrNotFound = errors.New("engine: key not found")
+var ErrEmptyKey = errors.New("engine: empty key")
+
 const defaultMaxSegmentSize int64 = 64 * 1024 * 1024
 
 type Engine struct {
-	dbDir string
-	segments map[uint32]*os.File
-	activeSegment uint32
+	dbDir             string
+	segments          map[uint32]*os.File
+	activeSegment     uint32
 	activeSegmentSize int64
-	maxSegmentSize int64
-	index keydir.IndexType
+	maxSegmentSize    int64
+	index             keydir.IndexType
+}
+
+func (e *Engine) Get(key []byte) ([]byte, error) {
+	if val, ok := e.index[string(key)]; ok {
+		value := make([]byte, val.ValueSize)
+		_, err := e.segments[val.Segment].ReadAt(value, val.FileOffset)
+		if err != nil {
+			return nil, fmt.Errorf("engine: get: read value at offset %d: %w", val.FileOffset, err)
+		}
+		return value, nil
+	}
+
+	return nil, ErrNotFound
+}
+
+func (e *Engine) Put(key, value []byte) error {
+	kLen := uint32(len(key))
+	vLen := uint32(len(value))
+
+	if kLen == 0 {
+		return ErrEmptyKey
+	}
+
+	if seg, ok := e.segments[e.activeSegment]; ok {
+		encodedBytes, err := record.Encode(record.Record{
+			Kind:  record.KindRecord,
+			Key:   key,
+			Value: value,
+		})
+		if err != nil {
+			return fmt.Errorf("engine: put: encode record: %w", err)
+		}
+
+		_, err = seg.Write(encodedBytes)
+		if err != nil {
+			return fmt.Errorf("engine: put: append record: %w", err)
+		}
+
+		// Update the index
+		e.index[string(key)] = keydir.Entry{
+			Segment:    e.activeSegment,
+			FileOffset: e.activeSegmentSize + int64(record.HeaderSize) + int64(kLen),
+			ValueSize:  int64(vLen),
+		}
+
+		// Update the tracked file size
+		e.activeSegmentSize = e.activeSegmentSize + int64(len(encodedBytes))
+	} else {
+		return fmt.Errorf("engine: put: file handle unavailable: %w", os.ErrInvalid)
+	}
+
+	return nil
+}
+
+func (e *Engine) Delete(key []byte) error {
+	if len(key) == 0 {
+		return ErrEmptyKey
+	}
+
+	if seg, ok := e.segments[e.activeSegment]; ok {
+		encodedBytes, err := record.Encode(record.Record{
+			Kind: record.KindTombstone,
+			Key:  key,
+		})
+		if err != nil {
+			return fmt.Errorf("engine: delete: encode tombstone: %w", err)
+		}
+		_, err = seg.Write(encodedBytes)
+		if err != nil {
+			return fmt.Errorf("engine: delete: append tombstone: %w", err)
+		}
+
+		delete(e.index, string(key))
+		e.activeSegmentSize = e.activeSegmentSize + int64(len(encodedBytes))
+
+		return nil
+	}
+
+	return fmt.Errorf("engine: delete: file handle unavailable: %w", os.ErrInvalid)
+}
+
+func (e *Engine) Close() error {
+	var errSeq error
+	for _, seg := range e.segments {
+		err := seg.Close()
+		if err != nil {
+			errSeq = errors.Join(errSeq, err)
+		}
+	}
+	return errSeq
 }
 
 func getFileSize(file *os.File) (fileSize int64, err error) {
@@ -58,10 +150,10 @@ func NewEngine(dbDir string, maxSegmentSize int64) (*Engine, error) {
 	matchesLen := len(matches)
 
 	eng := &Engine{
-		dbDir: dbDir,
-		segments: make(map[uint32]*os.File),
+		dbDir:          dbDir,
+		segments:       make(map[uint32]*os.File),
 		maxSegmentSize: maxSegmentSize,
-		index: make(keydir.IndexType),
+		index:          make(keydir.IndexType),
 	}
 
 	if matchesLen == 0 {
@@ -91,7 +183,7 @@ func NewEngine(dbDir string, maxSegmentSize int64) (*Engine, error) {
 		var flag int
 		isActive := i == matchesLen-1
 		if isActive {
-			flag = os.O_RDWR|os.O_APPEND
+			flag = os.O_RDWR | os.O_APPEND
 		} else {
 			flag = os.O_RDONLY
 		}
@@ -192,12 +284,12 @@ func Recover(file *os.File) (index keydir.IndexType, offset int64, err error) {
 func RecoverNew(engine *Engine) (*Engine, error) {
 	// collect segment ids and sort them
 	var segIds []uint32
-	for id, _ := range engine.segments{
+	for id, _ := range engine.segments {
 		segIds = append(segIds, id)
 	}
 	slices.Sort(segIds)
 
-	for _, id := range segIds{
+	for _, id := range segIds {
 		var offset int64 = 0
 		b := make([]byte, record.HeaderSize)
 
@@ -239,7 +331,7 @@ func RecoverNew(engine *Engine) (*Engine, error) {
 				switch rec.Kind {
 				case record.KindRecord:
 					engine.index[string(rec.Key)] = keydir.Entry{
-						Segment: id,
+						Segment:    id,
 						FileOffset: offset + record.HeaderSize + int64(len(rec.Key)),
 						ValueSize:  int64(len(rec.Value)),
 					}

@@ -1,8 +1,9 @@
 package kv
 
-import "errors"
+import "github.com/adhitamafikri/go-kv-store/internal/engine"
 
-var ErrNotFound = errors.New("kv: key not found")
+var ErrNotFound = engine.ErrNotFound
+var ErrEmptyKey = engine.ErrEmptyKey
 
 type Options struct {
 	// MaxFileSize is the size at which the active data file is rotated.

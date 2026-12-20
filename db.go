@@ -4,20 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/adhitamafikri/go-kv-store/internal/engine"
-	"github.com/adhitamafikri/go-kv-store/internal/keydir"
-	"github.com/adhitamafikri/go-kv-store/internal/record"
 )
 
-var ErrEmptyKey = errors.New("kv: empty key")
-
 type DB struct {
-	file     *os.File
-	fileSize int64
-	index    keydir.IndexType
 	engine *engine.Engine
 }
 
@@ -31,93 +22,38 @@ func Open(dir string, opts Options) (*DB, error) {
 }
 
 func (db *DB) Get(key []byte) ([]byte, error) {
-	if val, ok := db.index[string(key)]; ok {
-		value := make([]byte, val.ValueSize)
-		_, err := db.file.ReadAt(value, val.FileOffset)
-		if err != nil {
-			return nil, fmt.Errorf("kv: get: read value at offset %d: %w", val.FileOffset, err)
-		}
-		return value, nil
+	val, err := db.engine.Get(key)
+	if err != nil {
+		return nil, fmt.Errorf("kv: get: %w", err)
 	}
 
-	return nil, ErrNotFound
+	return val, nil
 }
 
 func (db *DB) Put(key, value []byte) error {
-	kLen := uint32(len(key))
-	vLen := uint32(len(value))
-
-	if kLen == 0 {
-		return ErrEmptyKey
-	}
-
-	if db.file == nil {
-		return fmt.Errorf("kv: put: file handle unavailable: %w", os.ErrInvalid)
-	}
-
-	encodedBytes, err := record.Encode(record.Record{
-		Kind:  record.KindRecord,
-		Key:   key,
-		Value: value,
-	})
+	err := db.engine.Put(key, value)
 	if err != nil {
-		return fmt.Errorf("kv: put: encode record: %w", err)
+		return fmt.Errorf("kv: put: %w", err)
 	}
-
-	_, err = db.file.Write(encodedBytes)
-	if err != nil {
-		return fmt.Errorf("kv: put: append record: %w", err)
-	}
-
-	// Update the index
-	db.index[string(key)] = keydir.Entry{
-		FileOffset: db.fileSize + int64(record.HeaderSize) + int64(kLen),
-		ValueSize:  int64(vLen),
-	}
-
-	// Update the tracked file size
-	db.fileSize = db.fileSize + int64(len(encodedBytes))
 
 	return nil
 }
 
 func (db *DB) Delete(key []byte) error {
-	if len(key) == 0 {
-		return ErrEmptyKey
-	}
-
-	// get the value directly from index
-	if _, ok := db.index[string(key)]; ok {
-		// append a Tombstone-type record to the storage file
-		encodedBytes, err := record.Encode(record.Record{
-			Kind: record.KindTombstone,
-			Key:  key,
-		})
-		if err != nil {
-			return fmt.Errorf("kv: delete: encode tombstone: %w", err)
-		}
-		_, err = db.file.Write(encodedBytes)
-		if err != nil {
-			return fmt.Errorf("kv: delete: append tombstone: %w", err)
-		}
-
-		// remove the value from the index
-		delete(db.index, string(key))
-
-		// Update the tracked file size
-		db.fileSize = db.fileSize + int64(len(encodedBytes))
-
-		return nil
+	err := db.engine.Delete(key)
+	if err != nil {
+		return fmt.Errorf("kv: delete: %w", err)
 	}
 
 	return nil
 }
 
 func (db *DB) Close() error {
-	err := db.file.Close()
+	err := db.engine.Close()
 	if err != nil {
 		return fmt.Errorf("kv: close: %w", err)
 	}
+
 	return nil
 }
 
