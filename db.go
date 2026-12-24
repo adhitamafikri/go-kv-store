@@ -23,6 +23,9 @@ func Open(dir string, opts Options) (*DB, error) {
 
 func (db *DB) Get(key []byte) ([]byte, error) {
 	val, err := db.engine.Get(key)
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("kv: get: %w", err)
 	}
@@ -32,6 +35,9 @@ func (db *DB) Get(key []byte) ([]byte, error) {
 
 func (db *DB) Put(key, value []byte) error {
 	err := db.engine.Put(key, value)
+	if errors.Is(err, ErrEmptyKey) {
+		return ErrEmptyKey
+	}
 	if err != nil {
 		return fmt.Errorf("kv: put: %w", err)
 	}
@@ -41,6 +47,9 @@ func (db *DB) Put(key, value []byte) error {
 
 func (db *DB) Delete(key []byte) error {
 	err := db.engine.Delete(key)
+	if errors.Is(err, ErrEmptyKey) {
+		return ErrEmptyKey
+	}
 	if err != nil {
 		return fmt.Errorf("kv: delete: %w", err)
 	}
