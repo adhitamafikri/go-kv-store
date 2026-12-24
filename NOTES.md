@@ -2,6 +2,9 @@
 
 > This note contains the lesson learned from each stage of the project
 
+Stages 1–4 below preserve historical implementations and byte layouts.
+For current ownership and signatures, see [Stage 6](docs/stage-06-segments.md).
+
 ## Stage 1
 
 > In this stage, I mostly learned about writing, updating/overwriting, deleting values from the memory and preventing values from being accidentally mutated by the outside statements
@@ -189,8 +192,8 @@ See [Stage 4 — Tombstones](docs/stage-04-tombstones.md) for byte layouts and o
 - `crc32.ChecksumIEEE` covers the kind, both lengths, and actual key/value bytes—not the checksum field itself. CRC32 detects accidental corruption; it is not cryptographic protection or proof of crash durability.
 - `Encode` builds the entire record, computes CRC over `[4:]`, then writes the checksum into `[0:4]` in big-endian order.
 - `Decode` checks boundaries, recalculates CRC over `[4:recordEnd]`, and compares it with the stored CRC before returning the record.
-- `internal/engine.Recover` validates records and rebuilds the index in **one pass**. `Open` owns the file handle and closes it if recovery fails.
-- Recovery reads lengths from `[5:9]` and `[9:13]`, widens them before addition, and checks the declared size against remaining file bytes **before allocating**.
+- Current `engine.Recover(*Engine) (*Engine, error)` replays sorted segments into the engine's shared index. `Segment.Scan` validates each file and reports records through a callback; `NewEngine` owns handles and cleans up on initialization failure.
+- `record.ParseHeader` reads lengths from `[5:9]` and `[9:13]` and derives boundaries using `uint64`. `Segment.Scan` checks the declared size against remaining file bytes **before allocating**.
 - Only validated records update the index and advance `offset`. At an incomplete header, impossible record size, or corrupt record, stop; do not search for later records.
 
   ```text
@@ -200,7 +203,7 @@ See [Stage 4 — Tombstones](docs/stage-04-tombstones.md) for byte layouts and o
            0             offset = recovered file size
   ```
 
-- After the scan, `file.Truncate(offset)` removes the invalid tail. Returning `offset` supplies the new file size without another `Stat`. Truncation is essential: otherwise new appends could remain hidden behind corruption on the next restart.
+- `Segment.Scan` returns the last valid end offset. Recovery truncates **only the active segment** to that offset and updates `activeSegmentSize`; older segments are not truncated. Truncation keeps later appends reachable on restart.
 - Genuine filesystem errors propagate; they must not be silently treated as corrupt data.
 - `%w` preserves an error chain. `errors.Is(err, record.ErrCorrupt)` finds the sentinel even inside descriptive wrappers; `==` only checks directly. `errors.As` finds a particular error type.
 - Exact-byte fixtures are generated independently with Python's `struct` and `zlib`; `make record-fixture` prints Go literals without calling our encoder.
@@ -208,6 +211,39 @@ See [Stage 4 — Tombstones](docs/stage-04-tombstones.md) for byte layouts and o
 - Recovery does not call `Sync`, impose a separate maximum record size, or migrate old formats. Those are separate concerns; fitting inside the file is not a fixed memory-use limit.
 
 See [Stage 5 — Crash recovery](docs/stage-05-crash-recovery.md) for byte positions, recovery diagrams, and verification commands.
+
+## Stage 6 — Segments
+
+### Understanding the model
+
+- Segmentation divides the append-only log into multiple files instead of one ever-growing file. A single large file can work well; segments mainly make file lifecycle and space reclamation easier to manage.
+- Segmentation alone does **not** make reads, writes, or startup faster. Indexed `ReadAt` does not scan the whole file, and appending does not inherently slow as a file grows. Rebuilding the index still scans the total log bytes across all segments.
+- Older segments stop receiving writes, making them manageable units for the later compaction and merge stage.
+- “Chunks” is a reasonable informal description. “Partitions” can be misleading: partitioning often divides keys into groups, while these segments divide the log by write order.
+- Rotate **before** an append would exceed the configured size. A record that fits exactly does not trigger rotation; an oversized record may occupy an otherwise empty segment.
+- Both puts and deletions append records to the active segment: a put stores a value, while a deletion stores a tombstone.
+- An index entry identifies the latest live value using its segment ID, value offset, and value size. The segment ID is index metadata, not an extra field in the encoded record.
+- The engine keeps segment handles open for reads. The newest segment by ordered ID is active and receives appends—not whichever entry happens to appear last during map iteration.
+
+```text
+Older segments: unchanged, available for reads
+Newest segment: receives appends
+Index:          points to each live key's latest value
+```
+
+### Implementation notes
+
+- `DB` retains only an engine pointer; its methods delegate to engine methods.
+- Engine index entries contain a `uint32` segment ID, value offset, and value size. Segment IDs are not stored in record bytes.
+- `Engine` owns `map[uint32]*segment.Segment`, the active ID/size, directory, maximum size, and key index.
+- Both `Put` and `Delete` rotate before an append exceeds the limit, unless the active segment is empty. Zero `MaxFileSize` selects 64 MiB.
+- `segment.Name` formats IDs as `%06d.data`; IDs start at 1. `segment.Open` takes a directory, ID and file flags.
+- Map iteration is unordered: recovery sorts IDs before scanning. Puts replace entries; tombstones remove them.
+- `Segment.ReadAt` wraps errors, so callers must use `errors.Is` for EOF. `Scan` currently reads the private file directly and handles its unwrapped EOF.
+- `Engine.Close` attempts every close and combines failures with `errors.Join`.
+- Public `kv.ErrNotFound` and `kv.ErrEmptyKey` reference the engine sentinels; wrapping with `%w` preserves identity.
+
+See [Stage 6 — Segments](docs/stage-06-segments.md).
 
 ## Stage 10
 
@@ -226,6 +262,5 @@ Revisit after completing the course; do not treat the options below as settled p
 - [ ] **Closed-database contract:** define behavior after `Close`, including repeated closes, before introducing an `ErrClosed` sentinel. A nil file handle is not itself proof that the DB was closed.
 - [ ] **Allocation limits:** consider a documented maximum record size in addition to remaining-file checks, with validation before allocation and before narrowing lengths to `uint32`.
 
-**Near-term cleanup, separate from this deferred list:** centralize header parsing
-in `internal/record` before Stage 6 introduces segment scanning. This is a
-recommended refactor, not an unmet course requirement.
+**Completed cleanup:** header parsing is centralized in `record.ParseHeader`;
+both decoding and segment scanning reuse it.

@@ -8,7 +8,8 @@ See this artifact for details: <https://claude.ai/artifact/5ahy4QrT96jPGHeSEuqKN
 
 Tests using `kvtest.TempDir` create their own data directories under the project's
 `tmp/` folder, such as `tmp/TestStage03_ManyKeys-<random>/`. They populate their own
-`000001.data` files rather than using an existing database file.
+data files rather than using an existing database file. The first segment is
+`000001.data`; Stage 6 tests may create additional numbered segments.
 
 These directories are automatically removed after each test by default. To keep
 them for inspection, set the project's custom `KVTEST_KEEP` environment variable
@@ -31,13 +32,27 @@ Retained directories must be cleaned up manually when no longer needed.
 
 ## Project Structure
 
-This structure will be *fully visible by stage 10*
+Current Stage 6 ownership:
+
+- `db.go`: public `DB` methods delegate to `internal/engine`.
+- `kv.go`: `Options` and public error aliases sharing the engine sentinels.
+- `internal/engine`: index, segment set, rotation, recovery ordering and cleanup.
+- `internal/segment`: naming, opening, append, positioned reads, scan, size,
+  truncation and close for one file.
+- `internal/record`: header parsing, binary encoding/decoding and CRC.
+
+See [Stage 6 — Segments](docs/stage-06-segments.md) for current signatures and
+recovery flow. Earlier stage guides preserve historical formats and examples.
+
+The following is the **planned Stage 10 structure**, not a list of files that
+all exist today:
 
 ```bash
 go-kv-store/
 ├── go.mod                   # module github.com/adhitamafikri/go-kv-store  (the tests import this path)
 ├── tmp/                     # test & local data; only README.md is committed
-├── db.go                    # public API: DB, Open, Options, ErrNotFound → engine
+├── db.go                    # public API: DB, Open and operation delegation → engine
+├── kv.go                    # Options, ErrNotFound and ErrEmptyKey aliases
 ├── db_test.go               # stage 1  ┐
 ├── persistence_test.go      # stage 2  │
 ├── index_test.go            # stage 3  │  acceptance tests for the public DB API,

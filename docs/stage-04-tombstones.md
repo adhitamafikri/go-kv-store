@@ -7,6 +7,12 @@ tombstone on startup prevents the old value from returning.
 This guide describes `db.go` and `internal/record` at Stage 4. Examples assume
 valid files and sequential operations, not crash recovery or concurrent access.
 
+This is a historical walkthrough, not the current API/file layout. Stage 5
+added CRC; Stage 6 moved operations into the engine and segment packages.
+Current `Engine.Delete` appends a tombstone even for a missing key (and returns
+nil after a successful append), rather than checking the index first.
+See [Stage 6 architecture](stage-06-segments.md).
+
 ## 1. The new record format
 
 The kind occupies **one byte (8 bits)**, increasing the header from 8 to 9 bytes.

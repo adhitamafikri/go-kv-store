@@ -2,6 +2,11 @@
 
 Notes on the on-disk format of the append-only log (`000001.data`).
 
+> Historical Stage 2 walkthrough: the eight-byte header and `db.file` calls below
+> describe that stage, not the current code. Stage 5 added CRC and kind fields;
+> Stage 6 moved file operations into `internal/segment`. See
+> [current architecture](stage-06-segments.md).
+
 ## 1. Encode vs decode
 
 `encoding/binary` has two directions. Don't mix them up.

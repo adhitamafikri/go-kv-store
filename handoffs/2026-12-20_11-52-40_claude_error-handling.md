@@ -1,5 +1,11 @@
 # Handoff: error-handling consistency review
 
+> Historical checkpoint. Context note added 2026-12-22: the header-parser
+> refactor and Stage 6 segment extraction have since been implemented.
+> `Recover(*os.File)` is now `Recover(*Engine) (*Engine, error)`, with per-file
+> validation in `Segment.Scan`. See [current reference](../docs/stage-06-segments.md).
+> The original observations below describe the checkpoint, not today's code.
+
 - **Written:** 2026-12-20 11:52:40 +07:00
 - **Author:** Claude Code (overwatch/reviewer session; the primary mentor is the Opencode session "Course phase goals")
 - **Branch:** `main`, up to date with `origin/main`

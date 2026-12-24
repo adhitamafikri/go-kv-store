@@ -1,5 +1,11 @@
 # Handoff — Stage 5 complete; prepare Stage 6
 
+> Historical checkpoint. Context note added 2026-12-22: Stage 6 rotation and
+> segment extraction have since been implemented. Recovery is now
+> `Recover(*Engine) (*Engine, error)` using `Segment.Scan`; only the active
+> segment is truncated. See [current reference](../docs/stage-06-segments.md).
+> Git state and verification below remain the original checkpoint's history.
+
 - **Written:** 2026-12-20T17:44:42+07:00
 - **Harness:** opencode; primary mentor session: “Course phase goals”.
 - **Git:** `main`, aligned with `origin/main`; latest commit `5f16e0e` — standardize error context and wrapping.

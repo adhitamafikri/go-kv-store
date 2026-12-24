@@ -3,8 +3,9 @@
 Recover the valid prefix of an append-only log, rebuild its index, and remove
 invalid trailing bytes so future writes remain reachable after restart.
 
-This guide describes the current single-file, sequential implementation in
-`internal/record`, `internal/engine`, and `db.go`.
+This guide explains Stage 5 recovery semantics using the current Stage 6
+implementation in `internal/record`, `internal/segment`, `internal/engine`,
+and `db.go`. Earlier single-file recovery has been replaced by segment scanning.
 
 ## 1. Record format and checksum coverage
 
@@ -50,48 +51,41 @@ Dependencies point downward, avoiding an import cycle:
 kv.Open
    |
    v
-engine.Recover(*os.File)
-   +-> record.Decode
-   +-> keydir.IndexType
-   +-> os / io
+engine.NewEngine(dir, maxSegmentSize)
+   +-> segment.Open(dir, id, flags)
+   +-> engine.Recover(*Engine) (*Engine, error)
+          +-> Segment.Scan(callback) (int64, error)
+          |      +-> record.ParseHeader / record.Decode
+          +-> callback updates keydir.IndexType
+          +-> active segment: Truncate(lastGood)
 ```
 
 `engine` does not import the root `kv` package or accept `*kv.DB`.
-It returns the rebuilt index, recovered end offset, and error.
+`Recover` mutates the engine's index and active size, returning the engine pointer
+and an error. The end offset comes from `Segment.Scan`, not from `Recover`.
 
 ```text
-Open
- |
- +-> MkdirAll -> OpenFile(read/write, create, append)
- +-> Recover(file)
- |     |
- |     +-> Stat once; empty index; offset = 0
- |     |
- |     +-> LOOP: ReadAt(13-byte header, offset)
- |     |     |
- |     |     +-> EOF, including partial header ------> stop scan
- |     |     +-> other read error ------------------> return error
- |     |     |
- |     |     +-> decode kLen [5:9], vLen [9:13]
- |     |     +-> size = 13 + uint64(kLen) + uint64(vLen)
- |     |     +-> remaining = original fileSize - offset
- |     |     +-> size > remaining? -----------------> stop scan
- |     |     |
- |     |     +-> allocate buffer; ReadAt full record
- |     |     +-> read error ------------------------> return error
- |     |     +-> record.Decode(buffer)
- |     |     |     corrupt -------------------------> stop scan
- |     |     |     other error ---------------------> return error
- |     |     |
- |     |     +-> valid put: update index
- |     |     +-> valid tombstone: remove index entry
- |     |     +-> offset += record size; repeat
- |     |
- |     +-> Truncate(offset); check error
- |     +-> return index, offset, nil
- |
- +-> recovery error: close file; return wrapped error
- +-> success: construct DB using index and recovered size
+kv.Open
+ +-> NewEngine: MkdirAll, discover/open segments, initialize shared index
+ |     +-> empty directory: create segment 1 and return ready engine
+ |     +-> existing files: Recover(engine)
+ |           +-> sort segment IDs oldest-to-newest
+ |           +-> for each segment: Scan(callback)
+ |           |     +-> size once; offset = 0
+ |           |     +-> read 13-byte header
+ |           |     +-> EOF/partial header: stop
+ |           |     +-> ParseHeader; check size against remaining bytes
+ |           |     +-> incomplete record: stop before allocation
+ |           |     +-> read full record; Decode
+ |           |     +-> ErrCorrupt: stop; other errors: propagate
+ |           |     +-> callback(record, recordStart):
+ |           |     |     put: update entry, including segment ID
+ |           |     |     tombstone: remove entry
+ |           |     +-> advance offset; repeat; return lastGood, nil
+ |           +-> active only: Truncate(lastGood), update activeSegmentSize
+ |           +-> return engine, nil
+ |     +-> initialization error: close opened handles
+ +-> return DB{engine: eng}
 ```
 
 There is one forward traversal for both validation and index rebuilding.
@@ -142,15 +136,16 @@ Next append:
   next Open can validate and replay both
 ```
 
-`file.Truncate(offset)` keeps `[0,offset)` without copying it.
+`Segment.Truncate(offset)` keeps `[0,offset)` without copying it.
 Only validated records advance `offset`, so after successful truncation,
-**offset equals file size**. `Open` uses it to calculate later append/value
-positions. `O_APPEND` places new writes at the actual file end.
+**offset equals active file size**. The engine tracks it to calculate later
+append/value positions. `O_APPEND` places new writes at the actual file end.
+Only the newest segment is truncated; older segments are opened read-only.
 
 ## 5. Recognizing corruption through error wrapping
 
 ```text
-fmt.Errorf("%w: decode: checksum mismatch ...", ErrCorrupt)
+fmt.Errorf("record: decode: checksum mismatch: %w", ErrCorrupt)
 
 returned wrapper
     |
@@ -200,9 +195,10 @@ bytes. Fixtures remain fixed Go literals; tests do not need Python at runtime.
 - No `Sync` is called: successful writes are not a promise of power-loss
   durability. Checksum verification and truncation do not replace persistence
   guarantees.
-- There is no format migration, fixed maximum record size, segment rotation,
-  or concurrency protection yet. Stage 4's nine-byte headers are incompatible
-  with this thirteen-byte format.
+- There is no format migration, fixed maximum record size, or concurrency
+  protection yet. Stage 6 adds rotation without changing the record format.
+  Stage 4's nine-byte headers are incompatible with this thirteen-byte format.
 
 Course: [Stage 5 — Crash recovery](https://claude.ai/artifact/5ahy4QrT96jPGHeSEuqKNe#stage-5).
 Previous: [Stage 4 — Tombstones](stage-04-tombstones.md).
+Next/current architecture: [Stage 6 — Segments](stage-06-segments.md).

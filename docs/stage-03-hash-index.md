@@ -7,9 +7,13 @@ Stage 2: key -> scan every record -> latest matching value
 Stage 3: key -> in-memory index -> read the value at its byte offset
 ```
 
-This guide describes the current single-file implementation in `db.go` and
+This guide describes the historical Stage 3 single-file implementation in `db.go` and
 `internal/keydir/keydir.go`. Examples assume valid records and sequential access;
 crash recovery and concurrency are later stages.
+
+The eight-byte headers, offsets, and `DB` fields below are stage-specific.
+The current index also stores a segment ID, and the engine owns it. See
+[Stage 6 architecture](stage-06-segments.md).
 
 ## 1. Benchmark: without vs with an index
 
