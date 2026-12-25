@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/adhitamafikri/go-kv-store/internal/keydir"
 	"github.com/adhitamafikri/go-kv-store/internal/record"
@@ -26,6 +27,7 @@ type Engine struct {
 	activeSegmentSize int64
 	maxSegmentSize    int64
 	index             keydir.IndexType
+	mu                sync.RWMutex
 }
 
 func rotateSegment(e *Engine, encodedBytes []byte) (newSeg *segment.Segment, err error) {
@@ -52,12 +54,13 @@ func closeSegments(engine *Engine) {
 	}
 }
 
-func (e *Engine) Get(key []byte) ([]byte, error) {
+// getValue reads the value for key. The caller must hold e.mu.
+func (e *Engine) getValue(key []byte) ([]byte, error) {
 	if val, ok := e.index[string(key)]; ok {
 		value := make([]byte, val.ValueSize)
 		_, err := e.segments[val.Segment].ReadAt(value, val.FileOffset)
 		if err != nil {
-			return nil, fmt.Errorf("engine: get: read value at offset %d: %w", val.FileOffset, err)
+			return nil, fmt.Errorf("read value at offset %d: %w", val.FileOffset, err)
 		}
 		return value, nil
 	}
@@ -65,7 +68,25 @@ func (e *Engine) Get(key []byte) ([]byte, error) {
 	return nil, ErrNotFound
 }
 
+func (e *Engine) Get(key []byte) ([]byte, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	value, err := e.getValue(key)
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("engine: get: %w", err)
+	}
+
+	return value, nil
+}
+
 func (e *Engine) Put(key, value []byte) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	kLen := uint32(len(key))
 	vLen := uint32(len(value))
 
@@ -113,6 +134,9 @@ func (e *Engine) Put(key, value []byte) error {
 }
 
 func (e *Engine) Delete(key []byte) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	if len(key) == 0 {
 		return ErrEmptyKey
 	}
@@ -153,6 +177,9 @@ func (e *Engine) Delete(key []byte) error {
 }
 
 func (e *Engine) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	var errSeq error
 	for _, seg := range e.segments {
 		err := seg.Close()
@@ -286,6 +313,9 @@ func Recover(engine *Engine) (*Engine, error) {
 }
 
 func (e *Engine) Merge() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	for _, seg := range e.segments {
 		seg.Freeze()
 	}
@@ -307,7 +337,7 @@ func (e *Engine) Merge() error {
 			return fmt.Errorf("engine: merge: check temp seg size: %w", err)
 		}
 
-		val, err := e.Get([]byte(key))
+		val, err := e.getValue([]byte(key))
 		if err != nil {
 			return fmt.Errorf("engine: merge: get value from index key: %s: %w", key, err)
 		}

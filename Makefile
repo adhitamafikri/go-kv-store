@@ -3,7 +3,7 @@
 STAGES := 01 02 03 04 05 06 07 08 09 10
 STAGE_TARGETS := $(addprefix test_stage_,$(STAGES))
 
-.PHONY: help run test test-all record-fixture $(STAGE_TARGETS)
+.PHONY: help run test test-race test-all record-fixture $(STAGE_TARGETS)
 
 help:
 	@echo "Go KV Store"
@@ -11,6 +11,7 @@ help:
 	@echo "  help                 Show available commands"
 	@echo "  run                  Start the KV server"
 	@echo "  test                 Run all tests"
+	@echo "  test-race            Run all tests with the race detector, uncached"
 	@echo "  test-all             Run record tests, then stages 01–10 sequentially"
 	@echo "  test_stage_01 ... 10  Run one stage's tests (e.g. make test_stage_04)"
 	@echo "  record-fixture       Print a Go fixture: KIND=0 KEY='guest:25' VALUE='Ayu'"
@@ -22,6 +23,10 @@ run:
 test:
 	@echo "Running all tests..."
 	@go test ./...
+
+test-race:
+	@echo "Running all tests with the race detector..."
+	@go test -race -count=1 ./...
 
 test-all:
 	@echo "Running record tests..."
