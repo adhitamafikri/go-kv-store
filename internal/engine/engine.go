@@ -284,3 +284,104 @@ func Recover(engine *Engine) (*Engine, error) {
 
 	return engine, nil
 }
+
+func (e *Engine) Merge() error {
+	for _, seg := range e.segments {
+		seg.Freeze()
+	}
+
+	newSegId := e.activeSegment + 1
+	var tempSeg *segment.Segment
+	newIndex := make(keydir.IndexType)
+	newSegments := make(map[uint32]*segment.Segment)
+
+	tempSeg, err := segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
+	if err != nil {
+		return fmt.Errorf("engine: merge: open new temp seg: %w", err)
+	}
+	newSegments[newSegId] = tempSeg
+
+	for key, entry := range e.index {
+		size, err := tempSeg.Size()
+		if err != nil {
+			return fmt.Errorf("engine: merge: check temp seg size: %w", err)
+		}
+
+		val, err := e.Get([]byte(key))
+		if err != nil {
+			return fmt.Errorf("engine: merge: get value from index key: %s: %w", key, err)
+		}
+
+		encodedBytes, err := record.Encode(record.Record{
+			Kind:  record.KindRecord,
+			Key:   []byte(key),
+			Value: []byte(val),
+		})
+		if err != nil {
+			return fmt.Errorf("engine: merge: encoding new record: %v: %w", encodedBytes, err)
+		}
+
+		if size+int64(len(encodedBytes)) <= e.maxSegmentSize {
+			_, err := tempSeg.Append(encodedBytes)
+			if err != nil {
+				return fmt.Errorf("engine: merge: append to temp seg: %w", err)
+			}
+
+			newIndex[key] = keydir.Entry{
+				Segment:    newSegId,
+				FileOffset: size + int64(record.HeaderSize) + int64(len(key)),
+				ValueSize:  entry.ValueSize,
+			}
+		} else {
+			newSegId = newSegId + 1
+			tempSeg, err = segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
+			if err != nil {
+				return fmt.Errorf("engine: merge: open new temp seg: %w", err)
+			}
+			newSegments[newSegId] = tempSeg
+
+			size, err = tempSeg.Size()
+			if err != nil {
+				return fmt.Errorf("engine: merge: check temp seg size: %w", err)
+			}
+
+			_, err = tempSeg.Append(encodedBytes)
+			if err != nil {
+				return fmt.Errorf("engine: merge: append to temp seg: %w", err)
+			}
+
+			newIndex[key] = keydir.Entry{
+				Segment:    newSegId,
+				FileOffset: size + int64(record.HeaderSize) + int64(len(key)),
+				ValueSize:  entry.ValueSize,
+			}
+		}
+	}
+
+	newSegId = newSegId + 1
+	tempSeg, err = segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
+	if err != nil {
+		return fmt.Errorf("engine: merge: open new temp seg for next writes: %w", err)
+	}
+	newSegments[newSegId] = tempSeg
+
+	var cleanupErr error
+	// switch
+	segsToCleanup := e.segments
+	e.segments = newSegments
+	e.activeSegment = newSegId
+	e.activeSegmentSize = 0
+	e.index = newIndex
+
+	// cleanup
+	for segId, seg := range segsToCleanup {
+		cleanupErr = errors.Join(cleanupErr, seg.Close())
+		fName := segment.Name(segId)
+		cleanupErr = errors.Join(cleanupErr, os.Remove(filepath.Join(e.dbDir, fName)))
+	}
+	if cleanupErr != nil {
+		return fmt.Errorf("engine: merge: old segment cleanup: %w", cleanupErr)
+	}
+
+	return nil
+}

@@ -11,8 +11,9 @@ import (
 )
 
 type Segment struct {
-	id   uint32
-	file *os.File
+	id     uint32
+	file   *os.File
+	frozen bool
 }
 
 func Name(id uint32) string {
@@ -60,6 +61,9 @@ func (s *Segment) Truncate(size int64) error {
 }
 
 func (s *Segment) Append(b []byte) (int, error) {
+	if s.frozen {
+		return 0, fmt.Errorf("segment: append: segment is frozen")
+	}
 	n, err := s.file.Write(b)
 	if err != nil {
 		return n, fmt.Errorf("segment: append: append record: %w", err)
@@ -127,4 +131,8 @@ func (s *Segment) Scan(visit func(*record.Record, int64) error) (offset int64, e
 	}
 
 	return offset, nil
+}
+
+func (s *Segment) Freeze() {
+	s.frozen = true
 }

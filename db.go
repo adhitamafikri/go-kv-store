@@ -68,7 +68,11 @@ func (db *DB) Close() error {
 
 // Used in stage 7
 func (db *DB) Merge() error {
-	return errors.New("not implemented")
+	err := db.engine.Merge()
+	if err != nil {
+		return fmt.Errorf("kv: merge: %w", err)
+	}
+	return nil
 }
 
 // Used in stage 10
