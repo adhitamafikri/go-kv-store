@@ -245,6 +245,28 @@ Index:          points to each live key's latest value
 
 See [Stage 6 — Segments](docs/stage-06-segments.md).
 
+## Stage 7 — Merge and Compaction
+
+### Understanding the mechanism
+
+1. Merge and compaction reclaim storage space used by overwritten values and deleted keys. Only live keys are rewritten.
+2. Without this mechanism, the index rebuild will be slower because more items and more segments need to be read and iterated upon. Reads are not faster after a merge: `Get` is already one index lookup and one positioned read.
+3. Merged segments start at old active ID + 1, so they sort after every file they replace. New writes then go to segment n+1, where n is the last ID created by the merge. The reason is the index replay goes in ID order and the later record wins.
+4. We can actually make the system write to the very last segment created on successful compaction, but providing a new next segment keeps the merged output separate from the new writes. (Design reason, not course text.)
+5. Old files are removed only after the merged output is fully written. The index and segment set are switched first, so a cleanup failure cannot leave the engine pointing at deleted files.
+6. Dropping tombstones is safe only because all older files are removed. If an older file holding a key's earlier put survived without the tombstone, the deleted key would come back on restart.
+
+### Implementation notes
+
+- Each live key: read its value, encode a full record, rotate if `size + len(encoded) > maxSegmentSize`, append, then add the entry to a temporary index.
+- After rotating, the value offset is computed from the new segment's size (`0`), not the previous segment's size.
+- Every merged segment is added to the new segment set as soon as it is opened, so the last merged segment is never lost and a merge with no live keys leaks no handle.
+- Switch, then clean up: `e.segments`, `e.activeSegment`, `e.activeSegmentSize` and `e.index` are replaced together; nothing in the switch can fail.
+- `errors.Join` returns a new error: keep it in its own accumulator (`cleanupErr = errors.Join(cleanupErr, err)`). It ignores `nil` arguments.
+- Frozen means no more appends, not no reads. `Segment.Append` refuses writes to a frozen segment; merge itself still reads from frozen segments.
+
+See [Stage 7 — Merge and compaction](docs/stage-07-merge.md).
+
 ## Stage 10
 
 TBD
