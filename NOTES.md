@@ -267,6 +267,27 @@ See [Stage 6 — Segments](docs/stage-06-segments.md).
 
 See [Stage 7 — Merge and compaction](docs/stage-07-merge.md).
 
+## Stage 8 — Concurrency
+
+1. RWMutex belongs to the sync package of golang
+2. RLock is used for locking read operations.
+   1. This lock is shared, many readers can hold it at once
+   2. Using this on writes is dangerous, because two and more writers can hold it at once and change the map together. This will cause **data race**, which may crash the program with concurrent map write error
+3. Lock is used for locking write operations
+   1. This lock is exclusive, only one writer can hold it. No readers can hold it while it's held by the writer
+   2. Using this on reads, makes the read operations slower, because it will wait for each other
+4. Locking can be invoked by simply mu.Lock or mu.RLock, with the deferred unlock statement afterwards. Make sure it covers every access to the shared state, from the first read to the last write
+5. Locking prevents:
+   1. **Data races:** multiple goroutines access the same memory and one of them writes
+   2. **Half-finished multi-step changes:** a goroutine seeing the state between the steps of one write
+6. The **Append** and **Index Update** must be done within a single locked section. Making sure that the order of the appends matches the order of the updated index entries, because we don't want the index to be in different orders upon index update vs. restart
+7. RWMutex is **NOT REENTRANT**, which means that a method that holds the lock can't call another method that locks again. This will cause **deadlock**. One of the way to tackle this problem is to create a reusable-unexported function that can be called by those methods, if it happens to be mandatory for both methods to call, making sure that the methods are not calling to the same method/function that holds to a lock
+8. In my implementation, the **Merge()** holds the lock for its whole run, every GET/PUT must wait for it to finish. That can be improved later after we finished all the stages of this course
+9. **NewEngine** and **Recover** don't need locks, because no goroutines can reach the **Engine** before the **NewEngine** returns it
+10. Verify with `make test-race` (`go test -race -count=1 ./...`). Concurrency tests can pass by luck without the race detector, and `make test_stage_08` doesn't pass `-race`
+
+See [Stage 8 — Concurrency](docs/stage-08-concurrency.md).
+
 ## Stage 10
 
 TBD
