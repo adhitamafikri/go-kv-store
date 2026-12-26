@@ -60,8 +60,8 @@ func (s *Server) handleConn(conn net.Conn) {
 				if errors.Is(err, kv.ErrNotFound) {
 					reply = protocol.ReplyNotFound()
 				} else if err != nil {
-					fmt.Printf("server: write failed: %v", err)
-				} else if b != nil {
+					reply = protocol.ReplyErr(err)
+				} else {
 					reply = protocol.ReplyValue(string(b))
 				}
 			case protocol.OpTypeSet:
@@ -82,14 +82,14 @@ func (s *Server) handleConn(conn net.Conn) {
 
 			_, err = conn.Write([]byte(reply))
 			if err != nil {
-				log.Printf("server: write failed: %v\n", err)
+				log.Printf("server: write failed: %v", err)
 				return
 			}
 		}
 	}
 
 	if scanner.Err() != nil {
-		log.Printf("server: new scanner: %v", scanner.Err())
+		log.Printf("server: read: %v", scanner.Err())
 	}
 }
 

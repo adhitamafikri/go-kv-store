@@ -10,8 +10,7 @@ import (
 )
 
 func main() {
-	fmt.Println("Go KV Store")
-	fmt.Println("Running program...")
+	fmt.Println("Go KV Store is running...")
 
 	opts := kv.Options{
 		MaxFileSize: 64 * 1024 * 1024, // 64MB
