@@ -5,6 +5,10 @@ STAGE_TARGETS := $(addprefix test_stage_,$(STAGES))
 
 .PHONY: help run test test-race test-all record-fixture $(STAGE_TARGETS)
 
+tidy:
+	go fmt ./...
+	go vet ./...
+
 help:
 	@echo "Go KV Store"
 	@echo "Usage: make <target>"
