@@ -288,6 +288,17 @@ See [Stage 7 — Merge and compaction](docs/stage-07-merge.md).
 
 See [Stage 8 — Concurrency](docs/stage-08-concurrency.md).
 
+## Stage 9 — Over the Network
+
+> The goal of this stage is to run the program locally, then access it over the network using `nc`. When it works, it feels like using the Redis CLI, but I'm the one who built it.
+
+1. `Serve` takes a listener instead of a port because it doesn't need to know where the listener comes from: the caller decides. `main` bootstraps the application: it reads config (port, data directory), opens the DB, creates the listener with `net.Listen`, then calls `server.New(db).Serve(ln)`. Tests create their own listener on `127.0.0.1:0` (a random free port), so tests never collide. Any `net.Listener` works (TCP, Unix socket, TLS), and the caller controls its lifetime: closing the listener makes `Serve` return.
+2. Without `go`, each connection has to wait until the currently active connection is closed. With one goroutine per connection, many clients are served concurrently. `Serve` only accepts and hands off; the handler owns the connection (`defer conn.Close()`).
+3. `scanner.Scan()` returns `false` in two cases: a normal end (EOF, the client closed) or a read error. `scanner.Err()` tells them apart: it is `nil` on a normal end. Before the loop nothing has been read, and inside the loop `Scan()` just succeeded, so `Err()` is only meaningful after the loop. Lines longer than 64 KiB stop the loop with `bufio.ErrTooLong`.
+4. The reply comes from the DB's result, not from the request. Success, failure (e.g. a disk error) and not-found are only known after the DB call. The parsed request only describes what the user asked for. GET checks `errors.Is(err, kv.ErrNotFound)` first, then any other error, then success.
+5. `log.Fatal` is not just the highest severity: it logs, then calls `os.Exit(1)`, which ends the whole program immediately and skips all deferred calls. Inside a handler, one bad client would shut down the server for everyone. A panic in any goroutine also crashes the whole program unless it is recovered. In a handler: `log.Printf` and `return`. `log.Fatal` only belongs in `main`, during startup.
+6. `bufio.ScanLines` already strips a trailing `\r` (carriage return) before the `\n`, so `\r\n` clients such as `nc -c` or telnet work. Only a `\r` directly before the `\n` is removed; a `\r` elsewhere in the line stays in the input.
+
 ## Stage 10
 
 TBD
