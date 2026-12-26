@@ -298,6 +298,7 @@ See [Stage 8 — Concurrency](docs/stage-08-concurrency.md).
 4. The reply comes from the DB's result, not from the request. Success, failure (e.g. a disk error) and not-found are only known after the DB call. The parsed request only describes what the user asked for. GET checks `errors.Is(err, kv.ErrNotFound)` first, then any other error, then success.
 5. `log.Fatal` is not just the highest severity: it logs, then calls `os.Exit(1)`, which ends the whole program immediately and skips all deferred calls. Inside a handler, one bad client would shut down the server for everyone. A panic in any goroutine also crashes the whole program unless it is recovered. In a handler: `log.Printf` and `return`. `log.Fatal` only belongs in `main`, during startup.
 6. `bufio.ScanLines` already strips a trailing `\r` (carriage return) before the `\n`, so `\r\n` clients such as `nc -c` or telnet work. Only a `\r` directly before the `\n` is removed; a `\r` elsewhere in the line stays in the input.
+See [Stage 9 — Over the network](docs/stage-09-network.md).
 
 ## Stage 10
 
