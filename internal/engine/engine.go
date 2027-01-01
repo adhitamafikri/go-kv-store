@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -51,6 +52,20 @@ func rotateSegment(e *Engine, encodedBytes []byte) (newSeg *segment.Segment, err
 func closeSegments(engine *Engine) {
 	for _, v := range engine.segments {
 		v.Close()
+	}
+}
+
+func unfreezeSegments(engine *Engine) {
+	for _, v := range engine.segments {
+		v.Unfreeze()
+	}
+}
+
+func removeDanglingSegments(engine *Engine, segments map[uint32]*segment.Segment) {
+	for segId, seg := range segments{
+		seg.Close()
+		fName := segment.Name(segId)
+		os.Remove(filepath.Join(engine.dbDir, fName))
 	}
 }
 
@@ -312,7 +327,11 @@ func Recover(engine *Engine) (*Engine, error) {
 	return engine, nil
 }
 
-func (e *Engine) Merge() error {
+func (e *Engine) Merge(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("engine: merge: ctx err: %w", ctx.Err())
+	}
+	
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -327,18 +346,29 @@ func (e *Engine) Merge() error {
 
 	tempSeg, err := segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
 	if err != nil {
+		unfreezeSegments(e)
 		return fmt.Errorf("engine: merge: open new temp seg: %w", err)
 	}
 	newSegments[newSegId] = tempSeg
 
 	for key, entry := range e.index {
+		if ctx.Err() != nil {
+			unfreezeSegments(e)
+			removeDanglingSegments(e, newSegments)
+			return fmt.Errorf("engine: merge: ctx err: %w", ctx.Err())
+		}
+
 		size, err := tempSeg.Size()
 		if err != nil {
+			unfreezeSegments(e)
+			removeDanglingSegments(e, newSegments)
 			return fmt.Errorf("engine: merge: check temp seg size: %w", err)
 		}
 
 		val, err := e.getValue([]byte(key))
 		if err != nil {
+			unfreezeSegments(e)
+			removeDanglingSegments(e, newSegments)
 			return fmt.Errorf("engine: merge: get value from index key: %s: %w", key, err)
 		}
 
@@ -348,12 +378,16 @@ func (e *Engine) Merge() error {
 			Value: []byte(val),
 		})
 		if err != nil {
+			unfreezeSegments(e)
+			removeDanglingSegments(e, newSegments)
 			return fmt.Errorf("engine: merge: encoding new record: %v: %w", encodedBytes, err)
 		}
 
 		if size+int64(len(encodedBytes)) <= e.maxSegmentSize {
 			_, err := tempSeg.Append(encodedBytes)
 			if err != nil {
+				unfreezeSegments(e)
+				removeDanglingSegments(e, newSegments)
 				return fmt.Errorf("engine: merge: append to temp seg: %w", err)
 			}
 
@@ -366,17 +400,23 @@ func (e *Engine) Merge() error {
 			newSegId = newSegId + 1
 			tempSeg, err = segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
 			if err != nil {
+				unfreezeSegments(e)
+				removeDanglingSegments(e, newSegments)
 				return fmt.Errorf("engine: merge: open new temp seg: %w", err)
 			}
 			newSegments[newSegId] = tempSeg
 
 			size, err = tempSeg.Size()
 			if err != nil {
+				unfreezeSegments(e)
+				removeDanglingSegments(e, newSegments)
 				return fmt.Errorf("engine: merge: check temp seg size: %w", err)
 			}
 
 			_, err = tempSeg.Append(encodedBytes)
 			if err != nil {
+				unfreezeSegments(e)
+				removeDanglingSegments(e, newSegments)
 				return fmt.Errorf("engine: merge: append to temp seg: %w", err)
 			}
 
@@ -391,6 +431,8 @@ func (e *Engine) Merge() error {
 	newSegId = newSegId + 1
 	tempSeg, err = segment.Open(e.dbDir, newSegId, os.O_CREATE|os.O_RDWR|os.O_APPEND)
 	if err != nil {
+		unfreezeSegments(e)
+		removeDanglingSegments(e, newSegments)
 		return fmt.Errorf("engine: merge: open new temp seg for next writes: %w", err)
 	}
 	newSegments[newSegId] = tempSeg

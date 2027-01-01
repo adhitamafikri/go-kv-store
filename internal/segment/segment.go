@@ -136,3 +136,7 @@ func (s *Segment) Scan(visit func(*record.Record, int64) error) (offset int64, e
 func (s *Segment) Freeze() {
 	s.frozen = true
 }
+
+func (s *Segment) Unfreeze() {
+	s.frozen = false
+}

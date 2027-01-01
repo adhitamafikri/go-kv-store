@@ -68,14 +68,14 @@ func (db *DB) Close() error {
 
 // Used in stage 7
 func (db *DB) Merge() error {
-	err := db.engine.Merge()
-	if err != nil {
-		return fmt.Errorf("kv: merge: %w", err)
-	}
-	return nil
+	return db.MergeContext(context.Background())
 }
 
 // Used in stage 10
 func (db *DB) MergeContext(ctx context.Context) error {
-	return errors.New("not implemented")
+	err := db.engine.Merge(ctx)
+	if err != nil {
+		return fmt.Errorf("kv: merge context: %w", err)
+	}
+	return nil
 }
